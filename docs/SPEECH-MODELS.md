@@ -256,3 +256,61 @@ through one. Never for meetings: it writes text over
 noise, which a meeting is full of. Réglages › Transcription offers it (« Cohere Transcribe »), and
 its model is downloaded only on a click there.
 
+
+## Meetings: echo canceller only around far-end speech, longer utterances (FLU-151)
+
+FLU-150 replayed the meeting pipeline on 20 of the user's own meetings (local only; Wispr Flow's
+refined transcript as reference, raw WER). LocalVQE, run on the mic whenever the output was not
+headphones, removed real speech: 28.3 % without it, 43.6 % with it. Two changes ship:
+
+* **`EchoGate`**: LocalVQE keeps running on the mic, but its output is used only for the hops
+  where the system channel's Silero probability reaches 0.5 between 4 hops (1 s) before and 1
+  hop (256 ms) after; the raw mic is used everywhere else.
+* **Segmenter defaults** (`UtteranceSegmenter.Config`, meetings and the cloud's segment cuts;
+  dictation does not use it): cap 30 s (was 14.5), merge gap 2 s (0.5), VAD gate 0.25 / 0.15
+  (0.5 / 0.35), padding 0.1 s unchanged. The channel's audio history now holds a whole utterance
+  plus padding (30.4 s, 1.9 MB per channel).
+
+**Replay, final code** (gated LocalVQE on the 12 meetings whose output was the speakers, new
+segmenter everywhere, FLU-147 guards and echo backstop on), raw / fair WER %:
+
+| | Vous (mic, 6 calls) | Others (system, 7 calls) | Room (mic, 13 in-person + 1 hybrid) | All |
+|---|---|---|---|---|
+| Before (0.2.6) | 54.2 / 51.7 | 20.2 / 18.6 | 57.8 / 57.0 | 43.6 / 42.5 |
+| No LocalVQE, old segmenter | 42.9 / 40.2 | 20.2 / 18.6 | 32.8 / 31.5 | 28.3 / 26.9 |
+| **FLU-151** | **39.4 / 37.5** | **18.5 / 16.8** | **30.5 / 29.2** | **26.2 / 24.8** |
+| Wispr Flow live, for scale | 35.7 / 32.7 | 15.4 / 12.7 | 22.9 / 21.4 | 20.3 / 18.3 |
+
+Every meeting improved (all channels: −1.1 to −63 pt).
+
+**Real echo, synthetic.** Wispr's mic channel is already echo-cleaned, so the replay could not show
+speaker leakage. A 10.6-minute session built from public FLEURS `fr_fr` dev clips: near end = male
+voices (869 words), far end = female voices (518 words in far-only stretches), 20 near-only, 20
+far-only and 16 double-talk stretches, gaps 0.2–2.5 s. Mic = near + far convolved with a delay
+(20/40/60 ms) and a decaying 50 ms tail at −10/−18/−25 dB, plus a −65 dBFS floor; one
+reverberant variant (300 ms tail). Each arm through the real stages (h151: Silero hops, new
+segmenter, Parakeet, guards, `TranscriptMerger` against the far end's own transcript). Ranges over
+the 6 conditions:
+
+| Mic arm | Near WER | Near-only | Double talk | Near right after far | Far words in « Vous » | … after the echo backstop |
+|---|---|---|---|---|---|---|
+| Raw mic, new segmenter | 67–71 % | 5.3–5.9 % | 8.9–17.8 % | 3.8–4.9 % | 532–561 | 218–296 |
+| Raw mic, old segmenter | 64–71 % | 5.3–5.5 % | 5.3–15.5 % | 3.3–3.8 % | 513–548 | 46–69 |
+| LocalVQE always (before) | 4.0–4.5 % | 5.1–5.3 % | 2.8–3.6 % | 3.8–4.4 % | 0 | 0 |
+| **LocalVQE gated (shipped, 4 / 1 hops)** | 4.4–4.6 % | 5.5 % | 3.1–3.6 % | 4.4 % | **0** | 0 |
+| Gated, ±4 hops (FLU-150's estimate) | 4.4–5.0 % | 5.5 % | 3.1–4.3 % | 4.4 % | 0 | 0 |
+| Gated, 1 / 1 hops | 3.9–4.3 % | 4.8 % | 2.8–3.6 % | 3.3 % | 0 | 0 |
+
+* The gate removes the echo as well as LocalVQE always on (no far-end word in any window tried,
+  down to 0 hops ahead), and double talk is unchanged (the canceller is on there in both arms).
+  On this clean read speech LocalVQE barely hurts the near end; the harm it does is on real
+  rooms (the replay), which the gate avoids.
+* The 1 s look-back is kept although 1 hop did as well here: real rooms reverberate longer than
+  the synthetic tails, and 1 s is what the replay measured.
+* **The text backstop is weaker with long utterances.** On a raw mic it removed 87–91 % of the echoed
+  words with the old 14.5 s / 0.5 s cuts but 45–61 % with 30 s / 2 s: a long mic segment mixes the
+  user's words with the echo, and `TranscriptMerger.isEcho` judges whole segments. It only matters
+  when LocalVQE cannot run on speakers (model unavailable) or the output is wrongly taken for
+  headphones.
+
+Not measured: a real Mac speaker-to-mic path, music or system sounds as far end, Bluetooth mics.
