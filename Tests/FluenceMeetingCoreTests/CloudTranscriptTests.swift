@@ -90,8 +90,8 @@ struct CloudTranscriptTests {
         let limits = UtteranceSegmenter.Config()
         // A pause as long as the local cutter's silence ends an utterance.
         let paused = [
-            CloudTranscript.SpokenWord(word: Word(text: "un", start: 0, end: 0.3), speaker: nil),
-            CloudTranscript.SpokenWord(word: Word(text: "deux", start: 0.3 + limits.minSilence, end: 1.2), speaker: nil),
+            CloudTranscript.SpokenWord(word: Word(text: "un", start: 0, end: 0.5), speaker: nil),
+            CloudTranscript.SpokenWord(word: Word(text: "deux", start: 0.5 + limits.minSilence, end: 0.9 + limits.minSilence), speaker: nil),
         ]
         #expect(CloudTranscript.channel(paused, source: .microphone, speakerID: Speaker.meID).segments.map(\.text) == ["un", "deux"])
 

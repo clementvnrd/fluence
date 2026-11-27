@@ -53,7 +53,7 @@ final class ReferenceBuffer: @unchecked Sendable {
 ///                              │
 ///                   Silero VAD, one probability per 4096-sample hop
 ///                              │
-///                   UtteranceSegmenter (≤ 14.5 s, cut at pauses)
+///                   UtteranceSegmenter (≤ 30 s, cut at 2 s pauses)
 ///                              │
 ///                   Parakeet per utterance ─► words on the meeting clock
 ///                              │
@@ -108,7 +108,8 @@ actor ChannelPipeline {
 
     // VAD and segmentation.
     private var pendingHop: [Float] = []
-    private var history = SampleHistory(seconds: 30)
+    /// Holds a whole 30 s utterance plus its padding (~30.4 s, 1.9 MB) until it closes.
+    private var history = SampleHistory(seconds: UtteranceSegmenter.Config().historyDuration)
     private var vadState = VadStreamState.initial()
     private var vadFailed = false
     private var segmenter = UtteranceSegmenter()

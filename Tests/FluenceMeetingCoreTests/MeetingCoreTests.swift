@@ -29,9 +29,11 @@ struct UtteranceSegmenterTests {
     func maxDuration() {
         // 14.5 s cap = 57 hops. The first cut lands on the dip at hop 40; the second, with
         // no dip, on the latest hop of the second half.
+        var config = UtteranceSegmenter.Config()
+        config.maxDuration = 14.5
         var probabilities = [Float](repeating: 0.9, count: 100)
         probabilities[40] = 0.5
-        let utterances = run(probabilities)
+        let utterances = run(probabilities, config: config)
         #expect(utterances == [
             Utterance(startSample: 0, endSample: 40 * hop),
             Utterance(startSample: 40 * hop, endSample: 96 * hop),
@@ -52,6 +54,52 @@ struct UtteranceSegmenterTests {
     func flush() {
         let utterances = run([0, 0.9, 0.9])
         #expect(utterances == [Utterance(startSample: hop - pad, endSample: 3 * hop)])
+    }
+
+    @Test("meeting defaults, measured on 20 real meetings (FLU-150)")
+    func meetingDefaults() {
+        let config = UtteranceSegmenter.Config()
+        #expect(config.maxDuration == 30)
+        #expect(config.minSilence == 2)
+        #expect(config.padding == 0.1)
+        #expect(config.threshold == 0.25)
+        #expect(config.negativeThreshold == 0.15)
+    }
+
+    @Test("a pause under 2 s stays inside the utterance, a 2 s one closes it")
+    func mergeGap() {
+        let speech = [Float](repeating: 0.9, count: 4)
+        let utterances = run(speech + [Float](repeating: 0.1, count: 7) + speech + [Float](repeating: 0.1, count: 8) + speech)
+        #expect(utterances == [
+            Utterance(startSample: 0, endSample: 15 * hop + pad),
+            Utterance(startSample: 23 * hop - pad, endSample: 27 * hop),
+        ])
+    }
+
+    @Test("every utterance is still in the channel's history when it closes")
+    func historyHoldsUtterance() {
+        let config = UtteranceSegmenter.Config()
+        let held = Int(config.historyDuration * Double(config.sampleRate))
+        // Long speech with and without dips, and long speech after a closed pause, whose start
+        // carries the padding: the farthest back an utterance reaches.
+        var patterns: [[Float]] = [[Float](repeating: 0.9, count: 600)]
+        var wobbly = [Float](repeating: 0.9, count: 600)
+        for index in stride(from: 13, to: 600, by: 29) { wobbly[index] = 0.2 }
+        patterns.append(wobbly)
+        let speech = [Float](repeating: 0.9, count: 20), pause = [Float](repeating: 0, count: 10)
+        patterns.append(speech + pause + [Float](repeating: 0.9, count: 300) + pause + speech + pause + speech)
+        for probabilities in patterns {
+            var segmenter = UtteranceSegmenter(config: config)
+            var closed = 0
+            for probability in probabilities {
+                for utterance in segmenter.push(probability) {
+                    closed += 1
+                    #expect(segmenter.processedSamples - utterance.startSample <= held)
+                    #expect(utterance.sampleCount <= Int((config.maxDuration + 2 * config.padding) * Double(config.sampleRate)))
+                }
+            }
+            #expect(closed > 3)
+        }
     }
 }
 

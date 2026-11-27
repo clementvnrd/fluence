@@ -4,7 +4,7 @@ import NaturalLanguage
 /// FLU-147: whether a transcribed meeting utterance was speech, from what Silero heard over it.
 ///
 /// Parakeet answers « Yeah », « Okay », « Mm-hmm », « No » to a sip, a cough, a sneeze or a
-/// click that the VAD let through (0.5 to start, 0.35 to go on). Real speech, however short,
+/// click that the VAD let through (then 0.5 / 0.35, now 0.25 / 0.15). Real speech, however short,
 /// has a hop near 1 and a mean well above the gate; those sounds hover around it. Measured on
 /// ESC-50 sounds vs real short French answers and FLEURS fragments through the same VAD,
 /// segmenter and Parakeet call (docs/SPEECH-MODELS.md, « Meetings »): 32 of 55 sounds
