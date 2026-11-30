@@ -25,11 +25,77 @@ public enum RecoveryPlan {
 
 /// FLU-32: when to rebuild a system-audio tap that went silent while the meeting app plays.
 /// The first rebuild comes as soon as five seconds of silence are seen; then the waits
-/// double, 5, 10, 20, 40 s, and stay at 60 s. There is no limit on their number: a call
-/// can last hours, and a tap that comes back late is worth more than one given up on.
-public enum TapWatchdog {
+/// double, 5, 10, 20, 40 s, and stay at 60 s, for as long as the silence lasts: a call can
+/// last hours, and a tap that comes back late is worth more than one given up on.
+///
+/// FLU-153: only sound held for `sustainedSignal` seconds ends a silence (a fresh tap can give
+/// a one-second blip and go quiet again), and a global tap gets `globalRebuildLimit` rebuilds
+/// per silence: « something plays » then means any app holding the output open, often silent.
+public struct TapWatchdog: Sendable {
     /// Silence on the tap, while the app plays, before anything is done.
     public static let silenceThreshold: TimeInterval = 5
+    /// Seconds of uninterrupted sound that end a silence and reset the waits.
+    public static let sustainedSignal: TimeInterval = 3
+    /// Rebuilds of a global tap within one silence.
+    public static let globalRebuildLimit = 3
+    /// Sound heard within this many seconds counts as uninterrupted (the watchdog ticks every second).
+    static let soundGap: TimeInterval = 1.5
+
+    /// Shown with a button to System Settings; the full path is in the button's help.
+    public static let permissionNotice = "Fluence n'entend pas l'appel."
+
+    public enum Decision: Equatable, Sendable {
+        case wait
+        /// Rebuild the tap, and show `notice` if there is one.
+        case rebuild(notice: String?)
+        /// Sound held after a rebuild: a watchdog message can go.
+        case recovered
+    }
+
+    private let isGlobal: Bool
+    private var lastRebuild: TimeInterval?
+    private var rebuilds = 0
+    private var soundSince: TimeInterval?
+    /// Any tap of this meeting carried sound: the permission is granted.
+    private var heardOnce = false
+    private var warnedPermission = false
+
+    /// - Parameter global: the tap listens to every app but Fluence (no meeting app known).
+    public init(global: Bool) {
+        isGlobal = global
+    }
+
+    /// Fed once a second with the tap in use; `sourcePlaying` is only read during a silence.
+    public mutating func update(
+        at now: TimeInterval,
+        secondsSinceSignal: TimeInterval,
+        everHadSignal: Bool,
+        sourcePlaying: @autoclosure () -> Bool
+    ) -> Decision {
+        if everHadSignal { heardOnce = true }
+        soundSince = everHadSignal && secondsSinceSignal < Self.soundGap ? (soundSince ?? now) : nil
+
+        guard secondsSinceSignal >= Self.silenceThreshold, sourcePlaying() else {
+            guard rebuilds > 0, let soundSince, now - soundSince >= Self.sustainedSignal else { return .wait }
+            rebuilds = 0
+            lastRebuild = nil
+            return .recovered
+        }
+        if isGlobal, rebuilds >= Self.globalRebuildLimit { return .wait }
+        guard Self.isRebuildDue(silentFor: secondsSinceSignal, sinceLastRebuild: lastRebuild.map { now - $0 }, rebuilds: rebuilds) else {
+            return .wait
+        }
+        lastRebuild = now
+        rebuilds += 1
+        // The first rebuild usually works unnoticed; say something only when it did not.
+        guard rebuilds >= 2 else { return .rebuild(notice: nil) }
+        // Original and rebuilt taps both silent while the source plays: most likely refused.
+        if !heardOnce {
+            defer { warnedPermission = true }
+            return .rebuild(notice: warnedPermission ? nil : Self.permissionNotice)
+        }
+        return .rebuild(notice: isGlobal ? nil : Self.notice(nextTryIn: Self.delay(afterRebuilds: rebuilds)))
+    }
 
     /// Wait after the `rebuilds`-th rebuild before the next one.
     public static func delay(afterRebuilds rebuilds: Int) -> TimeInterval {

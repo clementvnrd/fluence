@@ -357,7 +357,10 @@ final class MeetingController {
                 switch session.checkSystemAudio() {
                 case .quiet: break
                 case .warn(let message): self.notice = message
-                case .recovered: if self.notice?.hasPrefix("Le son de l'appel est coupé") == true { self.notice = nil }
+                case .recovered:
+                    if let notice = self.notice, notice == TapWatchdog.permissionNotice || notice.hasPrefix("Le son de l'appel est coupé") {
+                        self.notice = nil
+                    }
                 }
                 session.followMicrophoneChoice()
                 let silent = session.isMicSilent()

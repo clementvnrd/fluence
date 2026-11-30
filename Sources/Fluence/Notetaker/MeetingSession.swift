@@ -44,10 +44,7 @@ final class MeetingSession {
     private var systemSegments: [TranscriptSegment] = []
     private var hiddenEchoes: Set<UUID> = []
 
-    // Watchdog (FLU-32: backoff, no cap), counted within one stretch of silence.
-    private var lastRebuild: TimeInterval?
-    private var rebuilds = 0
-    private var warnedPermission = false
+    private var watchdog: TapWatchdog
     /// Audio blocks the bounded queues had to drop since the ticker last asked.
     private let dropped: DroppedBlocks
     /// Utterances the engine failed on (FLU-54), saved with the meeting.
@@ -80,6 +77,8 @@ final class MeetingSession {
     ) throws {
         meetingID = meeting.id
         self.app = app
+        // With no meeting app, « something plays » means any app: see `TapWatchdog`.
+        watchdog = TapWatchdog(global: app == nil)
         self.appPID = appPID
         self.userNames = userNames
         key = try MeetingStore.shared.meetingKey(for: meeting.id, create: true)
@@ -212,33 +211,25 @@ final class MeetingSession {
     }
 
     /// Called once a second. Rebuilds a tap that went silent while the app is playing (a
-    /// sample-rate change or AirPods sleeping can do that), on `TapWatchdog`'s backoff and
-    /// for as long as the silence lasts; a tap that never carried anything while the app
-    /// plays almost always means the permission was denied.
+    /// sample-rate change or AirPods sleeping can do that), when `TapWatchdog` says so.
     func checkSystemAudio() -> WatchdogReport {
         guard let tap else { return .quiet }
         let status = tap.signalStatus()
-        guard status.secondsSinceSignal >= TapWatchdog.silenceThreshold, tap.isSourcePlaying() else {
-            guard rebuilds > 0, status.secondsSinceSignal < TapWatchdog.silenceThreshold else { return .quiet }
-            rebuilds = 0
-            lastRebuild = nil
+        switch watchdog.update(
+            at: elapsed,
+            secondsSinceSignal: status.secondsSinceSignal,
+            everHadSignal: status.everHadSignal,
+            sourcePlaying: tap.isSourcePlaying()
+        ) {
+        case .wait:
+            return .quiet
+        case .recovered:
             Log.audio.info("system tap carries sound again")
             return .recovered
+        case .rebuild(let notice):
+            rebuildTap()
+            return notice.map(WatchdogReport.warn) ?? .quiet
         }
-        let sinceLast = lastRebuild.map { elapsed - $0 }
-        guard TapWatchdog.isRebuildDue(silentFor: status.secondsSinceSignal, sinceLastRebuild: sinceLast, rebuilds: rebuilds) else {
-            return .quiet
-        }
-        rebuildTap()
-
-        if !status.everHadSignal {
-            guard !warnedPermission else { return .quiet }
-            warnedPermission = true
-            return .warn("Fluence n'entend rien de l'appel. Autorisez-le dans Réglages Système › Confidentialité et sécurité › "
-                + "Enregistrement de l'écran et de l'audio système (Enregistrement audio du système uniquement), puis relancez l'enregistrement.")
-        }
-        // The first rebuild usually works unnoticed; say so only when it did not.
-        return rebuilds >= 2 ? .warn(TapWatchdog.notice(nextTryIn: TapWatchdog.delay(afterRebuilds: rebuilds))) : .quiet
     }
 
     /// Called once a second: true while the mic has carried only near-silence for a while
@@ -262,8 +253,6 @@ final class MeetingSession {
     }
 
     private func rebuildTap() {
-        lastRebuild = elapsed
-        rebuilds += 1
         tap?.stop()
         let replacement = SystemAudioTap(app: app)
         let continuation = systemContinuation
