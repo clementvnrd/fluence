@@ -290,6 +290,18 @@ private struct RecordingPill: View {
             Lamp(color: DS.Color.meetingRecord, isLit: controller.isRecording, size: 7)
             Text(FrenchFormat.clock(controller.elapsed)).font(DS.Font.counter).foregroundStyle(DS.Color.ink)
             MiniWave(isActive: controller.isRecording, level: controller.inputLevel, count: 6, maxHeight: 14)
+            if controller.isMicSilent {
+                Button { controller.isPanelExpanded = true } label: {
+                    Image(systemName: "mic.slash.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DS.Color.amberText)
+                        .frame(width: 20, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(SilentMicWatch.notice)
+                .accessibilityLabel(SilentMicWatch.notice)
+            }
             Rectangle().fill(DS.Color.seam).frame(width: 1, height: 18)
             Button { controller.isPanelExpanded = true } label: {
                 Image(systemName: "text.bubble")
