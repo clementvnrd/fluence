@@ -393,10 +393,20 @@ private struct RecordingPanelExpanded: View {
                     RecordPill(kind: .stopMeeting, title: "Arrêter") { controller.stop(reason: .user) }
                 }
                 if let notice = controller.notice {
-                    Text(notice)
-                        .font(DS.Font.caption)
-                        .foregroundStyle(DS.Color.amberText)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: DS.Space.snug) {
+                        Text(notice)
+                            .font(DS.Font.caption)
+                            .foregroundStyle(DS.Color.amberText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if notice == TapWatchdog.permissionNotice {
+                            Spacer(minLength: 0)
+                            CapButton(title: "Ouvrir Réglages", systemImage: "gearshape", height: 24) {
+                                Permissions.openSystemAudioSettings()
+                            }
+                            .help("Réglages Système › Confidentialité et sécurité › Enregistrement de l'écran et de l'audio système : "
+                                + "autorisez Fluence, puis relancez l'enregistrement.")
+                        }
+                    }
                 }
                 Rectangle().fill(DS.Color.seam).frame(height: 1)
                 HStack {
