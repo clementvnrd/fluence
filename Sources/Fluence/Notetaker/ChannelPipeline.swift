@@ -4,11 +4,14 @@ import FluenceCore
 import FluenceDictionary
 
 /// The system channel's samples on the meeting timeline, for the mic's echo canceller.
-/// A bounded ring: the mic reads within a second of the system writing.
+/// A bounded ring: the mic reads within a second of the system writing. Also the system
+/// channel's speech probability per hop, which decides where the mic keeps the canceller's
+/// output (FLU-151): ~14 000 values an hour.
 final class ReferenceBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var ring: [Float]
     private var written = 0
+    private var speech: [Float] = []
 
     init(seconds: Double = 30) {
         ring = [Float](repeating: 0, count: Int(seconds * Double(MeetingAudioFormat.sampleRate)))
@@ -30,6 +33,26 @@ final class ReferenceBuffer: @unchecked Sendable {
         }
     }
 
+    /// Hops of the system channel analysed so far.
+    var speechHops: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return speech.count
+    }
+
+    func appendSpeech(_ probability: Float) {
+        lock.lock()
+        defer { lock.unlock() }
+        speech.append(probability)
+    }
+
+    /// Whether mic hop `hop` takes the echo canceller's output (`EchoGate`).
+    func enhances(hop: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return EchoGate.enhances(hop: hop, farEnd: speech)
+    }
+
     /// `[start, start + count)`; anything not (or no longer) in the ring reads as silence.
     func read(from start: Int, count: Int) -> [Float] {
         lock.lock()
@@ -49,11 +72,12 @@ final class ReferenceBuffer: @unchecked Sendable {
 /// ```
 /// host-timed blocks ─► timeline aligner ─► encrypted spool
 ///                              │
-///          (mic, on speakers) LocalVQE with the system channel as reference
+///          (mic, on speakers) LocalVQE with the system channel as reference,
+///                   kept only around far-end speech (EchoGate)
 ///                              │
 ///                   Silero VAD, one probability per 4096-sample hop
 ///                              │
-///                   UtteranceSegmenter (≤ 14.5 s, cut at pauses)
+///                   UtteranceSegmenter (≤ 30 s, cut at 2 s pauses)
 ///                              │
 ///                   Parakeet per utterance ─► words on the meeting clock
 ///                              │
@@ -103,12 +127,17 @@ actor ChannelPipeline {
     private var echoStream: LocalVqeStream?
     private var echoUnavailable = false
     private var echoActive = false
+    /// Raw mic samples given to LocalVQE whose enhanced copy has not come back yet, and the
+    /// timeline position of the next sample it gives back (FLU-151).
+    private var awaitingEcho: [Float] = []
+    private var echoOutPosition = 0
     private var routeCheck = BlockSchedule(every: 8)  // ~2 s
     private var outputIsHeadphones = true
 
     // VAD and segmentation.
     private var pendingHop: [Float] = []
-    private var history = SampleHistory(seconds: 30)
+    /// Holds a whole 30 s utterance plus its padding (~30.4 s, 1.9 MB) until it closes.
+    private var history = SampleHistory(seconds: UtteranceSegmenter.Config().historyDuration)
     private var vadState = VadStreamState.initial()
     private var vadFailed = false
     private var segmenter = UtteranceSegmenter()
@@ -159,10 +188,7 @@ actor ChannelPipeline {
             rawBlock += [Float](repeating: 0, count: Self.hop - rawBlock.count)
             await runEchoStage()
         }
-        if echoActive, let echoStream {
-            if let tail = try? await echoStream.flush() { await analyse(tail) }
-            echoActive = false
-        }
+        if echoActive { await leaveEcho() }
         if !pendingHop.isEmpty {
             await analyse([Float](repeating: 0, count: Self.hop - pendingHop.count))
         }
@@ -318,12 +344,7 @@ actor ChannelPipeline {
         }
 
         guard wantEcho, let echoStream else {
-            if echoActive, let echoStream {
-                // Leaving echo cancellation: drain its delay line first, so output stays
-                // sample-aligned with input.
-                echoActive = false
-                if let tail = try? await echoStream.flush() { await analyse(tail) }
-            }
+            if echoActive { await leaveEcho() }
             await analyse(block)
             return
         }
@@ -331,27 +352,60 @@ actor ChannelPipeline {
         if !echoActive {
             echoActive = true
             try? await echoStream.reset()
+            echoOutPosition = position
             Log.audio.info("echo cancellation on (speakers)")
         }
 
-        // The system channel usually runs a little ahead; wait briefly for its block.
+        // The system channel usually runs a little ahead; wait briefly for its block and for
+        // the speech probabilities the gate reads past it.
         if let reference {
-            for _ in 0..<15 where reference.count < position + block.count {
+            let hops = position / Self.hop + 1 + EchoGate.after
+            for _ in 0..<15 where reference.count < position + block.count || reference.speechHops < hops {
                 try? await Task.sleep(for: .milliseconds(20))
             }
         }
         let far = reference?.read(from: position, count: block.count) ?? [Float](repeating: 0, count: block.count)
+        awaitingEcho += block
         do {
             let clean = try await echoStream.enhance(mic: block, reference: far)
-            await analyse(clean)
+            await analyse(gated(clean))
         } catch {
             // A failed call discards the stream's clip; restart cleanly and keep the
-            // timeline intact with the unprocessed block.
+            // timeline intact with the unprocessed samples.
             Log.audio.error("echo cancellation failed: \(error.localizedDescription, privacy: .public)")
             Diagnostics.error("meeting.echoCancellation", error)
             echoActive = false
-            await analyse(block)
+            await analyse(awaitingEcho)
+            awaitingEcho.removeAll()
         }
+    }
+
+    /// Leaving echo cancellation: drains its delay line so output stays sample-aligned with
+    /// input; whatever it cannot give back goes on raw.
+    private func leaveEcho() async {
+        echoActive = false
+        if let tail = try? await echoStream?.flush() { await analyse(gated(tail)) }
+        await analyse(awaitingEcho)
+        awaitingEcho.removeAll()
+    }
+
+    /// FLU-151: LocalVQE's output where the far end speaks (`EchoGate`, per hop), the raw mic
+    /// elsewhere: on a raw mic the canceller also removes real speech.
+    private func gated(_ clean: [Float]) -> [Float] {
+        let count = min(clean.count, awaitingEcho.count)
+        var out = Array(awaitingEcho.prefix(count))
+        awaitingEcho.removeFirst(count)
+        var index = 0
+        while index < count {
+            let position = echoOutPosition + index
+            let end = min(count, index + Self.hop - position % Self.hop)
+            if reference?.enhances(hop: position / Self.hop) == true {
+                out.replaceSubrange(index..<end, with: clean[index..<end])
+            }
+            index = end
+        }
+        echoOutPosition += count
+        return out
     }
 
     // MARK: - VAD and utterances
@@ -369,6 +423,7 @@ actor ChannelPipeline {
             history.append(hop)
             let probability = await speechProbability(hop)
             probabilities.append(probability)
+            if source == .system { reference?.appendSpeech(probability) }
             if probability >= segmenter.config.threshold {
                 callbacks.speech(source, Double(history.count) / Self.rate)
             }

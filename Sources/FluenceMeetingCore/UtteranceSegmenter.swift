@@ -37,17 +37,25 @@ public struct UtteranceSegmenter: Sendable {
         public var sampleRate: Int = 16_000
         /// Samples per probability. FluidAudio's Silero model works on 4096-sample hops.
         public var hopSamples: Int = 4_096
-        public var threshold: Float = 0.5
-        public var negativeThreshold: Float = 0.35
-        public var minSilence: TimeInterval = 0.5
+        /// FLU-150, measured on 20 real meetings against Wispr Flow: a lower gate (0.25 / 0.15
+        /// instead of 0.5 / 0.35), a 2 s merge gap (0.5 s) and a 30 s cap (14.5 s) give Parakeet
+        /// longer, fuller utterances, -2.05 pt WER on every group (docs/SPEECH-MODELS.md).
+        public var threshold: Float = 0.25
+        public var negativeThreshold: Float = 0.15
+        public var minSilence: TimeInterval = 2
         public var minSpeech: TimeInterval = 0.25
-        /// Parakeet transcribes up to 15 s (240 000 samples) in one encoder pass; anything
-        /// longer goes through FluidAudio's chunked path, with its seams. 14.5 s plus the
-        /// padding on both sides stays inside one pass.
-        public var maxDuration: TimeInterval = 14.5
+        /// Above 15 s Parakeet goes through FluidAudio's chunked path; on real meetings that
+        /// did not hurt, and the longer context helped (FLU-150).
+        public var maxDuration: TimeInterval = 30
         public var padding: TimeInterval = 0.1
 
         public init() {}
+
+        /// How far behind the newest hop a closing utterance can start (the cap, rounded up to
+        /// a hop, plus its leading padding): what a channel must keep to hand it over whole.
+        public var historyDuration: TimeInterval {
+            maxDuration + padding + Double(hopSamples) / Double(sampleRate)
+        }
     }
 
     public let config: Config
