@@ -1,4 +1,6 @@
+import AVFoundation
 import CoreAudio
+import FluenceCore
 import Foundation
 import OSLog
 
@@ -271,5 +273,41 @@ public enum AudioDevices {
         )
         guard status == noErr, let unmanaged else { return nil }
         return unmanaged.takeRetainedValue() as String
+    }
+}
+
+// MARK: - Choosing the input of an engine
+
+extension AudioDevices {
+    /// Points an engine's input at the microphone chosen in Réglages (a Core Audio UID, or
+    /// "default" for the system input) and returns the format that input really delivers.
+    /// Shared by dictation and the meeting mic (FLU-152). A device that is gone (unplugged
+    /// webcam) falls back to the system input rather than failing the capture.
+    ///
+    /// The input's own format, not the node's output format: right after a microphone is
+    /// chosen the output side still describes the Mac's default devices (44.1 kHz with the
+    /// headphones plugged in) while a USB webcam delivers 16 kHz, and a tap installed with the
+    /// wrong one gets no audio at all, or audio taken for the wrong rate (FLU-62).
+    static func select(_ uid: String?, on input: AVAudioInputNode) -> AVAudioFormat {
+        if let uid, uid != MicrophoneAvailability.systemUID, !uid.isEmpty {
+            if let device = deviceID(for: uid) {
+                do {
+                    try input.auAudioUnit.setDeviceID(device)
+                } catch {
+                    Log.audio.error("couldn't select the chosen microphone — using the system input: \(error.localizedDescription, privacy: .public)")
+                    Diagnostics.recovery("audio.device.select", error)
+                }
+            } else {
+                Log.audio.info("chosen microphone unavailable — using the system input")
+            }
+        }
+        let hardware = input.inputFormat(forBus: 0)
+        return hardware.sampleRate > 0 && hardware.channelCount > 0 ? hardware : input.outputFormat(forBus: 0)
+    }
+}
+
+extension CaptureConfigurationPolicy.Format {
+    init(_ format: AVAudioFormat) {
+        self.init(sampleRate: format.sampleRate, channelCount: Int(format.channelCount))
     }
 }

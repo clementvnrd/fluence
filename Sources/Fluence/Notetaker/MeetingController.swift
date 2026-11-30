@@ -356,6 +356,7 @@ final class MeetingController {
                 case .warn(let message): self.notice = message
                 case .recovered: if self.notice?.hasPrefix("Le son de l'appel est coupé") == true { self.notice = nil }
                 }
+                session.followMicrophoneChoice()
                 let dropped = session.takeDroppedBlocks()
                 if let message = DroppedAudio.notice(blocks: dropped) {
                     Log.audio.error("meeting audio: \(dropped) blocks dropped, transcription behind")
