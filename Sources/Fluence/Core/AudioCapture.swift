@@ -88,13 +88,7 @@ final class AudioCapture: @unchecked Sendable {
         if needsRebuild { rebuildEngine() }
 
         let input = engine.inputNode
-        selectDevice(on: input)
-        // The input's own format, not the node's output format: right after a microphone is
-        // chosen the output side still describes the Mac's default devices (44.1 kHz with the
-        // headphones plugged in) while a USB webcam delivers 16 kHz, and a tap installed with the
-        // wrong one gets no audio at all, or audio taken for the wrong rate (FLU-62).
-        let hardware = input.inputFormat(forBus: 0)
-        let native = hardware.sampleRate > 0 && hardware.channelCount > 0 ? hardware : input.outputFormat(forBus: 0)
+        let native = AudioDevices.select(deviceUID, on: input)
 
         // With no input device the node reports a 0 Hz, 0-channel format, and installing a
         // tap with it raises an Objective-C exception — which Swift cannot catch, so the
@@ -111,7 +105,7 @@ final class AudioCapture: @unchecked Sendable {
         // Installing over a leftover tap crashes (an Objective-C exception), so clear the bus.
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 2048, format: native, block: Self.tap(into: sink, as: mono))
-        installedFormat = Self.policyFormat(native)
+        installedFormat = .init(native)
 
         engine.prepare()
         do {
@@ -123,22 +117,6 @@ final class AudioCapture: @unchecked Sendable {
         Log.audio.info("""
             capture started — \(native.sampleRate)Hz, \(native.channelCount, privacy: .public) channel(s)
             """)
-    }
-
-    /// Points the input node at the chosen microphone. A device that is gone (unplugged
-    /// webcam) falls back to the system input rather than failing the dictation.
-    private func selectDevice(on input: AVAudioInputNode) {
-        guard let uid = deviceUID, uid != "default", !uid.isEmpty else { return }
-        guard let device = AudioDevices.deviceID(for: uid) else {
-            Log.audio.info("chosen microphone unavailable — using the system input")
-            return
-        }
-        do {
-            try input.auAudioUnit.setDeviceID(device)
-        } catch {
-            Log.audio.error("couldn't select the chosen microphone — using the system input: \(error.localizedDescription, privacy: .public)")
-            Diagnostics.recovery("audio.device.select", error)
-        }
     }
 
     private func rebuildEngine() {
@@ -167,7 +145,7 @@ final class AudioCapture: @unchecked Sendable {
         }
         // Choosing a microphone posts this as well, with the engine running on the format the
         // tap already has: not a failure (FLU-62).
-        let current = Self.policyFormat(engine.inputNode.inputFormat(forBus: 0))
+        let current = CaptureConfigurationPolicy.Format(engine.inputNode.inputFormat(forBus: 0))
         guard CaptureConfigurationPolicy.needsRecovery(isRunning: engine.isRunning, installed: installedFormat, current: current) else {
             return
         }
@@ -178,10 +156,6 @@ final class AudioCapture: @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in
             self?.recover(sink)
         }
-    }
-
-    private static func policyFormat(_ format: AVAudioFormat) -> CaptureConfigurationPolicy.Format {
-        .init(sampleRate: format.sampleRate, channelCount: Int(format.channelCount))
     }
 
     /// Picks the capture back up on the new configuration when there still is an input.

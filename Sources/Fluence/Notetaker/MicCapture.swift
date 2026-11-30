@@ -1,4 +1,5 @@
 import AVFoundation
+import FluenceCore
 import Foundation
 
 /// The microphone side of a meeting: "me".
@@ -6,11 +7,13 @@ import Foundation
 /// Its own `AVAudioEngine`, independent of the dictation `AudioCapture`, so holding the
 /// dictation key during a call neither stops nor reconfigures the meeting recording.
 ///
+/// - It records from the microphone chosen in Réglages, like dictation (FLU-152), and from
+///   the system input when that one is gone.
 /// - Every block is stamped with the host time of its first sample (from the tap's
 ///   `AVAudioTime`), so the channel can be placed on the meeting clock.
 /// - A device change (AirPods connecting, a USB mic unplugged) posts
-///   `AVAudioEngineConfigurationChange`; the engine is rebuilt on the new default input.
-///   The gap is filled with silence downstream by the timeline aligner.
+///   `AVAudioEngineConfigurationChange`; the engine is rebuilt on the chosen device again,
+///   or the system input. The gap is filled with silence downstream by the timeline aligner.
 /// - A 0 Hz input format (no device, or the mic permission denied) is never installed —
 ///   AVAudioEngine would crash on it — and the rebuild is retried.
 final class MicCapture: @unchecked Sendable {
@@ -37,19 +40,35 @@ final class MicCapture: @unchecked Sendable {
     /// Bluetooth headsets post the configuration change twice in a row, and two rebuilds
     /// would leave a second engine running with its tap (FLU-15).
     private var generation = 0
+    /// The microphone chosen in Réglages (a Core Audio UID, or "default").
+    private var deviceUID: String?
+    /// What the tap was installed with, to tell a harmless configuration change from a real one.
+    private var installedFormat: CaptureConfigurationPolicy.Format?
 
     /// Starts capturing. `onAudio` is called on the audio thread.
     func start(
+        deviceUID: String?,
         onAudio: @escaping @Sendable (CapturedAudio) -> Void,
         onFailure: @escaping @Sendable (Error) -> Void
     ) throws {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { throw Failure.permissionDenied }
         try queue.sync {
             guard !isRunning else { return }
+            self.deviceUID = deviceUID
             self.onAudio = onAudio
             self.onFailure = onFailure
             try startEngine()
             isRunning = true
+        }
+    }
+
+    /// The microphone chosen in Réglages changed during the meeting: rebuild once on it.
+    func use(deviceUID: String?) {
+        queue.async { [weak self] in
+            guard let self, self.isRunning, deviceUID != self.deviceUID else { return }
+            self.deviceUID = deviceUID
+            Log.audio.info("meeting mic follows the microphone chosen in Réglages")
+            self.restart()
         }
     }
 
@@ -69,7 +88,7 @@ final class MicCapture: @unchecked Sendable {
         tearDown()  // never two engines: a rebuild replaces whatever is still there
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
+        let format = AudioDevices.select(deviceUID, on: input)
         guard format.sampleRate > 0, format.channelCount > 0, let converter = PCMConverter(from: format) else {
             throw Failure.noInput
         }
@@ -84,12 +103,14 @@ final class MicCapture: @unchecked Sendable {
                 : MeetingAudioFormat.hostTime(MeetingAudioFormat.now, minus: duration)
             deliver?(CapturedAudio(samples: samples, hostTime: hostTime, source: .microphone))
         }
+        installedFormat = .init(format)
 
+        let id = ObjectIdentifier(engine)
         observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
         ) { [weak self] _ in
             guard let self else { return }
-            self.queue.async { [weak self] in self?.restart() }
+            self.queue.async { [weak self] in self?.configurationChanged(id) }
         }
 
         engine.prepare()
@@ -112,6 +133,17 @@ final class MicCapture: @unchecked Sendable {
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
+    }
+
+    /// Choosing the microphone posts the change too, with the engine still running on the
+    /// tap's format: not a device change, and rebuilding would choose it again, in a loop (FLU-62).
+    private func configurationChanged(_ changed: ObjectIdentifier) {
+        guard isRunning, let engine, ObjectIdentifier(engine) == changed else { return }
+        let current = CaptureConfigurationPolicy.Format(engine.inputNode.inputFormat(forBus: 0))
+        guard CaptureConfigurationPolicy.needsRecovery(isRunning: engine.isRunning, installed: installedFormat, current: current) else {
+            return
+        }
+        restart()
     }
 
     /// After a route change: wait for the new device to settle, then rebuild. Retries for

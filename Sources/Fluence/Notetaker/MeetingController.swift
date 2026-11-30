@@ -53,6 +53,8 @@ final class MeetingController {
     private(set) var elapsed: TimeInterval = 0
     /// A problem worth telling the user while recording (system audio silent, …).
     private(set) var notice: String?
+    /// FLU-152: the mic has carried only near-silence for a while (amber in the pill).
+    private(set) var isMicSilent = false
     private(set) var lastStopReason: StopReason?
 
     /// The per-meeting "keep audio" checkbox (decision FLU-9 #2).
@@ -223,6 +225,7 @@ final class MeetingController {
         state = .recording
         recordingPanel?.dismiss()  // a failure shown there (A3-7); shown again once recording
         notice = nil
+        isMicSilent = false
         lastStopReason = nil
 
         guard await Permissions.requestMicrophone() else {
@@ -356,6 +359,17 @@ final class MeetingController {
                 case .warn(let message): self.notice = message
                 case .recovered: if self.notice?.hasPrefix("Le son de l'appel est coupé") == true { self.notice = nil }
                 }
+                session.followMicrophoneChoice()
+                let silent = session.isMicSilent()
+                if silent != self.isMicSilent {
+                    self.isMicSilent = silent
+                    Log.audio.info("meeting mic \(silent ? "silent" : "hears sound again", privacy: .public)")
+                    if silent {
+                        self.notice = SilentMicWatch.notice
+                    } else if self.notice == SilentMicWatch.notice {
+                        self.notice = nil
+                    }
+                }
                 let dropped = session.takeDroppedBlocks()
                 if let message = DroppedAudio.notice(blocks: dropped) {
                     Log.audio.error("meeting audio: \(dropped) blocks dropped, transcription behind")
@@ -397,6 +411,7 @@ final class MeetingController {
             detector.allowOfferAgain(app)
         }
         isHearingSpeech = false
+        isMicSilent = false
         inputLevel = 0
         isPanelExpanded = false
         recordingPanel?.dismiss()

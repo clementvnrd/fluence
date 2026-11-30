@@ -15,6 +15,11 @@ final class MeetingSession {
     let speechClock = SpeechClock()
     /// The loudest buffer heard on either channel since the meters last looked (FLU-23).
     let inputLevel = InputLevelBox()
+    /// FLU-152: the loudest mic sample since the ticker last looked, and what it means.
+    private let micPeak = InputLevelBox()
+    private var silentMic = SilentMicWatch()
+    /// The microphone the mic capture was given, to follow a new choice in Réglages.
+    private var micUID: String
     /// Meeting time the app was last seen on the mic (call-ended rule).
     var appLastOnMic: TimeInterval = 0
     /// Remote display names read from the meeting window so far, cleaned, and whether its
@@ -89,6 +94,7 @@ final class MeetingSession {
         self.systemContinuation = systemContinuation
 
         startHost = MeetingAudioFormat.now
+        micUID = Settings.shared.selectedMicrophoneUID
 
         // The system side first: whether it exists decides the mic's echo stage.
         let dropped = DroppedBlocks()
@@ -129,9 +135,11 @@ final class MeetingSession {
         // real-time audio thread, where a lock has no place.
         let micPipeline = micPipeline
         let levels = inputLevel
+        let micPeak = micPeak
         consumers.append(Task.detached(priority: .userInitiated) {
             for await audio in micStream {
                 levels.record(AudioLevel.level(audio.samples))
+                micPeak.record(audio.samples.lazy.map(abs).max() ?? 0)
                 await micPipeline.consume(audio)
             }
         })
@@ -146,6 +154,7 @@ final class MeetingSession {
 
         do {
             try mic.start(
+                deviceUID: micUID,
                 onAudio: { dropped.note(micContinuation.yield($0)) },
                 onFailure: { _ in Task { @MainActor in onFailure(.captureFailed) } }
             )
@@ -230,6 +239,21 @@ final class MeetingSession {
         }
         // The first rebuild usually works unnoticed; say so only when it did not.
         return rebuilds >= 2 ? .warn(TapWatchdog.notice(nextTryIn: TapWatchdog.delay(afterRebuilds: rebuilds))) : .quiet
+    }
+
+    /// Called once a second: true while the mic has carried only near-silence for a while
+    /// (FLU-152: a muted input, a closed MacBook's built-in mic).
+    func isMicSilent() -> Bool {
+        silentMic.update(peak: micPeak.take(), at: elapsed)
+        return silentMic.isSilent
+    }
+
+    /// Called once a second: a microphone chosen in Réglages during the meeting is used from now on.
+    func followMicrophoneChoice() {
+        let uid = Settings.shared.selectedMicrophoneUID
+        guard uid != micUID else { return }
+        micUID = uid
+        mic.use(deviceUID: uid)
     }
 
     /// Audio blocks dropped since the last call (never their content).
