@@ -2072,11 +2072,6 @@ and runs them on this Mac.
   Licence: CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/
   Copyright NVIDIA and moondream. Converted to Core ML and quantized by FluidInference.
 
-* Parakeet CTC 110M, Core ML build by FluidInference (FluidInference/parakeet-ctc-110m-coreml),
-  from NVIDIA's parakeet-tdt_ctc-110m (used to spot the words of the user's dictionary).
-  Licence: CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/
-  Copyright NVIDIA. Converted to Core ML and quantized by FluidInference.
-
 * Speaker diarization, Core ML conversion by FluidInference of pyannote's
   speaker-diarization-community-1 (FluidInference/speaker-diarization-coreml).
   Licence: CC-BY-4.0 for the converted artifacts; the scope and attribution are in

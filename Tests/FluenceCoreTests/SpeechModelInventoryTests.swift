@@ -7,7 +7,7 @@ import Testing
 struct SpeechModelInventoryTests {
     private let nbsp = FrenchFormat.space
 
-    private let parakeetUser = SpeechModelSettings(engine: .parakeet, whisperVariant: "openai_whisper-small", vocabularyBoost: false)
+    private let parakeetUser = SpeechModelSettings(engine: .parakeet, whisperVariant: "openai_whisper-small")
 
     /// Clement's Air on 2026-10-26, sizes as measured on disk.
     private let clementsDisk: [SpeechModel: Int64] = [
@@ -53,42 +53,37 @@ struct SpeechModelInventoryTests {
     /// Meetings transcribe with Parakeet Ultra whatever the dictation engine.
     @Test func parakeetUltraIsNeverDeletable() {
         for engine in [SpeechModelSettings.Engine.apple, .whisper, .parakeet] {
-            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small", vocabularyBoost: false)
+            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small")
             #expect(SpeechModel.parakeetUltra.usage(settings) != nil)
         }
     }
 
     @Test func theSelectedWhisperIsInUseOnlyWithWhisper() {
-        let whisper = SpeechModelSettings(engine: .whisper, whisperVariant: "openai_whisper-large-v3_turbo", vocabularyBoost: false)
+        let whisper = SpeechModelSettings(engine: .whisper, whisperVariant: "openai_whisper-large-v3_turbo")
         #expect(SpeechModel.whisperTurbo.usage(whisper) == .dictation)
         #expect(SpeechModel.whisperSmall.usage(whisper) == nil)
         // Chosen in the picker once, but Parakeet dictates: nothing loads it.
-        let parakeet = SpeechModelSettings(engine: .parakeet, whisperVariant: "openai_whisper-large-v3_turbo", vocabularyBoost: false)
+        let parakeet = SpeechModelSettings(engine: .parakeet, whisperVariant: "openai_whisper-large-v3_turbo")
         #expect(SpeechModel.whisperTurbo.usage(parakeet) == nil)
     }
 
     /// FLU-149: Cohere's model is in use only while Cohere dictates — never by meetings.
     @Test func cohereIsInUseOnlyWithCohere() {
-        let cohere = SpeechModelSettings(engine: .cohere, whisperVariant: "openai_whisper-small", vocabularyBoost: false)
+        let cohere = SpeechModelSettings(engine: .cohere, whisperVariant: "openai_whisper-small")
         #expect(SpeechModel.cohere.usage(cohere) == .dictation)
         for engine in [SpeechModelSettings.Engine.apple, .whisper, .parakeet] {
-            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small", vocabularyBoost: true, compareMode: true)
+            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small", compareMode: true)
             #expect(SpeechModel.cohere.usage(settings) == nil)
         }
         #expect(SpeechModel.cohere.pickerTitle == "Cohere Transcribe (~1,5\(nbsp)Go)")
     }
 
-    @Test func vocabularyModelFollowsTheToggle() {
-        var settings = parakeetUser
-        #expect(SpeechModel.parakeetVocabulary.usage(settings) == nil)
-        settings.vocabularyBoost = true
-        #expect(SpeechModel.parakeetVocabulary.usage(settings) == .vocabulary)
-    }
-
-    @Test func parakeetV3IsNeverUsedByTheApp() {
-        for engine in [SpeechModelSettings.Engine.apple, .whisper, .parakeet] {
-            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small", vocabularyBoost: true, compareMode: true)
+    /// FLU-158: vocabulary boosting is gone; a CTC model left on disk is offered for deletion.
+    @Test func parakeetV3AndTheVocabularyModelAreNeverUsedByTheApp() {
+        for engine in [SpeechModelSettings.Engine.apple, .whisper, .parakeet, .cohere] {
+            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small", compareMode: true)
             #expect(SpeechModel.parakeetV3.usage(settings) == nil)
+            #expect(SpeechModel.parakeetVocabulary.usage(settings) == nil)
         }
     }
 

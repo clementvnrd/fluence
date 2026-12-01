@@ -187,13 +187,6 @@ final class Settings {
         styles[category] ?? category.defaultStyle
     }
 
-    /// Parakeet only: rescore its transcript against the dictionary with FluidAudio's CTC
-    /// keyword spotter. Opt-in because it downloads a second model (~100 MB) and costs a
-    /// second encoder pass per dictation.
-    var parakeetVocabularyBoost: Bool {
-        didSet { defaults.set(parakeetVocabularyBoost, forKey: Keys.parakeetVocabularyBoost) }
-    }
-
     /// Re-read the text field after typing and offer, never add, words the user corrected.
     /// Off by default: it reads what is in the field around the dictation for 20 seconds.
     var learnFromEdits: Bool {
@@ -301,7 +294,6 @@ final class Settings {
         static let dictationLanguage = "dictationLanguage"
         /// Clement's build stored the language here, as "fr-FR", "en-US", "auto" or "system".
         static let legacyLanguage = "language"
-        static let parakeetVocabularyBoost = "parakeetVocabularyBoost"
         static let learnFromEdits = "learnFromEdits"
         static func style(_ category: AppCategory) -> String { "style.\(category.rawValue)" }
         // Clement's switches
@@ -358,7 +350,6 @@ final class Settings {
                 ?? category.defaultStyle
         }
         self.styles = styles
-        parakeetVocabularyBoost = defaults.object(forKey: Keys.parakeetVocabularyBoost) as? Bool ?? false
         learnFromEdits = defaults.object(forKey: Keys.learnFromEdits) as? Bool ?? false
         // MARK: end FLU-5 text
 

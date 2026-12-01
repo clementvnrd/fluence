@@ -8,7 +8,8 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
     /// The Parakeet the app used before Ultra (FLU-24). Nothing in the app loads it any more;
     /// only the French bench compares against it.
     case parakeetV3
-    /// The small CTC model behind vocabulary boosting.
+    /// The small CTC model behind vocabulary boosting, removed from the app (FLU-158): a copy
+    /// left on disk is listed as unused, so the user can delete it.
     case parakeetVocabulary
     case whisperBase
     case whisperSmall
@@ -70,10 +71,8 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
         case .parakeetUltra:
             // Meetings always transcribe with Parakeet Ultra, whatever the dictation engine.
             settings.engine == .parakeet || settings.compareMode ? .dictation : .meetings
-        case .parakeetV3:
+        case .parakeetV3, .parakeetVocabulary:
             nil
-        case .parakeetVocabulary:
-            settings.vocabularyBoost ? .vocabulary : nil
         case .whisperBase, .whisperSmall, .whisperTurbo:
             settings.engine == .whisper && settings.whisperVariant == whisperVariant ? .dictation : nil
         case .cohere:
@@ -85,7 +84,6 @@ public enum SpeechModel: String, CaseIterable, Sendable, Identifiable {
 public enum SpeechModelUsage: Equatable, Sendable {
     case dictation
     case meetings
-    case vocabulary
 }
 
 /// The settings that decide which models are in use, read from the app's `Settings`.
@@ -94,13 +92,11 @@ public struct SpeechModelSettings: Equatable, Sendable {
 
     public var engine: Engine
     public var whisperVariant: String
-    public var vocabularyBoost: Bool
     public var compareMode: Bool
 
-    public init(engine: Engine, whisperVariant: String, vocabularyBoost: Bool, compareMode: Bool = false) {
+    public init(engine: Engine, whisperVariant: String, compareMode: Bool = false) {
         self.engine = engine
         self.whisperVariant = whisperVariant
-        self.vocabularyBoost = vocabularyBoost
         self.compareMode = compareMode
     }
 }

@@ -459,17 +459,11 @@ struct ShortcutLegend: View {
 
 struct TranscriptionSettingsSection: View {
     @State private var settings = Settings.shared
-    @State private var boostStatus: BoostStatus = ParakeetModels.isVocabularyModelDownloaded ? .ready : .idle
     @State private var models = SpeechModelStore.shared
     /// The model whose *Supprimer…* was clicked, waiting for the confirmation.
     @State private var pendingDeletion: InstalledSpeechModel?
     @State private var showsAdvanced = false
     @Environment(\.openWindow) private var openWindow
-
-    private enum BoostStatus: Equatable {
-        case idle, downloading, ready
-        case failed(String)
-    }
 
     private static let quickLanguages: [DictationLanguage] = [.french, .english, .auto]
 
@@ -531,7 +525,6 @@ struct TranscriptionSettingsSection: View {
         }
         .onChange(of: settings.engine) { models.reclassify() }
         .onChange(of: settings.whisperModel) { models.reclassify() }
-        .onChange(of: settings.parakeetVocabularyBoost) { models.reclassify() }
         .onChange(of: settings.compareMode) { models.reclassify() }
 
         if showsAdvanced {
@@ -576,12 +569,6 @@ struct TranscriptionSettingsSection: View {
                     ) {
                         RowToggle(isOn: $settings.smartCleanupOnWhisper, isEnabled: FoundationModelFormatter.isAvailable)
                     }
-                }
-            }
-
-            SectionCard {
-                SettingsRow(systemImage: "text.magnifyingglass", title: "Renforcer les mots du dictionnaire dans Parakeet", subtitle: boostState, info: Self.boostInfo) {
-                    RowToggle(isOn: Binding(get: { settings.parakeetVocabularyBoost }, set: { setBoost($0) }))
                 }
             }
 
@@ -720,33 +707,6 @@ struct TranscriptionSettingsSection: View {
               settings.dictationLanguage == .french || settings.dictationLanguage == .auto
         else { return nil }
         return "Parakeet est plus précis en français."
-    }
-
-    private static let boostInfo = "Un petit modèle repère les mots de votre dictionnaire dans ce que Parakeet entend. Environ 100 Mo, une fois ; réglé pour l'anglais."
-
-    /// The download's state, when there is one to tell (FLU-19: the explanation is in ⓘ).
-    private var boostState: String? {
-        switch boostStatus {
-        // On without its model (a failed download, then the window reopened): it does nothing.
-        case .idle: settings.parakeetVocabularyBoost ? "Modèle absent : désactivez puis réactivez pour le télécharger." : nil
-        case .downloading: "Téléchargement du modèle (environ 100 Mo)…"
-        case .ready: "Installé"
-        case .failed(let message): "Échec du téléchargement : \(message). Désactivez puis réactivez pour réessayer."
-        }
-    }
-
-    private func setBoost(_ enabled: Bool) {
-        settings.parakeetVocabularyBoost = enabled
-        guard enabled, boostStatus != .downloading else { return }
-        boostStatus = .downloading
-        Task {
-            do {
-                _ = try await ParakeetModels.shared.loadVocabularyModel()
-                boostStatus = .ready
-            } catch {
-                boostStatus = .failed(error.localizedDescription)
-            }
-        }
     }
 }
 

@@ -43,7 +43,6 @@ final class SpeechModelStore {
         return SpeechModelSettings(
             engine: engine,
             whisperVariant: settings.whisperModel,
-            vocabularyBoost: settings.parakeetVocabularyBoost,
             compareMode: settings.compareMode
         )
     }

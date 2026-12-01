@@ -157,10 +157,7 @@ first. The text is typed exactly as stored: cleanup, style and the dictionary ne
 it. A snippet can be switched off without deleting it, and "insert / colle / insère" before
 a trigger still expands it. Sealed on disk like history.
 
-**Dictionary helpers.** *Boost dictionary words in Parakeet* (off by default) runs
-FluidAudio's CTC keyword spotter over the audio and rescores Parakeet's transcript toward
-your dictionary's words; it downloads a second ~100 MB model once, from Settings, never
-during a dictation. *Learn from my corrections* (off by default) re-reads the text field for
+**Dictionary helpers.** *Learn from my corrections* (off by default) re-reads the text field for
 20 seconds after typing; when you correct a name Fluence wrote, the main window offers to
 add it. Nothing is added without you, nothing read is kept, password fields are never read.
 *Apprendre les termes fréquents* (off by default) adds a name, acronym or technical term to
@@ -203,7 +200,7 @@ name, dependencies and branch.
 Network — every outgoing connection, and nothing else:
 
 * **Speech models, once, on first use**, from Hugging Face: Parakeet (when that engine is
-  chosen, plus the ~100 MB CTC model when dictionary boosting is on), Whisper (when chosen),
+  chosen), Whisper (when chosen),
   and the meeting models (voice activity, speaker separation) at the first meeting. Apple's
   French speech asset is downloaded by macOS itself.
 * **Updates** (every build except a test copy or `FEED_URL=`, FLU-26): the feed baked into the app (`SUFeedURL`) is read
@@ -312,7 +309,7 @@ Sources/
 | French, words wrong (FLU-24 bench, M2) | 7.6 % clean, 24 % tech words via webcam | Small: 13 % / 45 % · Turbo: slower than real time | **6.7 % / 11.5 %**, 100× real time |
 | Live text while speaking | yes | no (on release) | no (on release) |
 | Languages | many — Réglages (Auto = the Mac's) | French, English, Auto-detect (code-switching) | 25 European, auto-detected or hinted |
-| Dictionary biasing | yes (`contextualStrings`) | one short sentence: the last sentence and up to 8 of your own terms (FLU-20) | opt-in CTC rescoring (~100 MB model) |
+| Dictionary biasing | yes (`contextualStrings`) | one short sentence: the last sentence and up to 8 of your own terms (FLU-20) | none (CTC rescoring measured worse, removed in FLU-158) |
 
 Parakeet is the engine to use in French (`docs/SPEECH-MODELS.md`: the bench, and why the
 newer models people suggest are not in). The engine and the Whisper model are chosen in
