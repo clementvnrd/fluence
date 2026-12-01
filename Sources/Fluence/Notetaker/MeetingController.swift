@@ -69,6 +69,9 @@ final class MeetingController {
     /// bars in the pill and the banner (FLU-23): flat in silence, up when someone speaks.
     private(set) var inputLevel: Float = 0
     @ObservationIgnored private var levelFollower = LevelFollower()
+    /// FLU-152: the meeting mic's own level, for the panel's mic row; about 10 updates a second.
+    private(set) var micLevel: Float = 0
+    @ObservationIgnored private var micLevelFollower = LevelFollower()
 
     /// The recording panel shows the controls and the live transcript (mock-up 07, step 3)
     /// instead of the compact pill (step 2).
@@ -312,9 +315,12 @@ final class MeetingController {
     /// through the meter's rise and fall.
     private func runLevelMeter() {
         levelFollower.reset()
+        micLevelFollower.reset()
         inputLevel = 0
+        micLevel = 0
         Task { [weak self] in
             let interval = 1.0 / 30
+            var tick = 0
             while let self, self.state == .recording, let session = self.session {
                 try? await Task.sleep(for: .seconds(interval))
                 guard self.state == .recording, self.session === session else { break }
@@ -323,8 +329,15 @@ final class MeetingController {
                 if abs(level - self.inputLevel) > 0.01 || (level == 0 && self.inputLevel != 0) {
                     self.inputLevel = level
                 }
+                let mic = self.micLevelFollower.update(target: session.micLevel.take(), dt: interval)
+                tick += 1
+                // A third of the ticks: the mic row is a glance, not the pill's meter.
+                if tick % 3 == 0, abs(mic - self.micLevel) > 0.01 || (mic == 0 && self.micLevel != 0) {
+                    self.micLevel = mic
+                }
             }
             self?.inputLevel = 0
+            self?.micLevel = 0
         }
     }
 
@@ -367,11 +380,6 @@ final class MeetingController {
                 if silent != self.isMicSilent {
                     self.isMicSilent = silent
                     Log.audio.info("meeting mic \(silent ? "silent" : "hears sound again", privacy: .public)")
-                    if silent {
-                        self.notice = SilentMicWatch.notice
-                    } else if self.notice == SilentMicWatch.notice {
-                        self.notice = nil
-                    }
                 }
                 let dropped = session.takeDroppedBlocks()
                 if let message = DroppedAudio.notice(blocks: dropped) {
@@ -416,6 +424,7 @@ final class MeetingController {
         isHearingSpeech = false
         isMicSilent = false
         inputLevel = 0
+        micLevel = 0
         isPanelExpanded = false
         recordingPanel?.dismiss()
         detector.keepPollingWhileRecording = false
@@ -809,6 +818,7 @@ final class MeetingController {
         elapsed = 767
         isHearingSpeech = true
         inputLevel = 0.55
+        micLevel = 0.55
         if let path = ProcessInfo.processInfo.environment["FLUENCE_PREVIEW_MEETING_FILE"],
            let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
             let decoder = JSONDecoder()
