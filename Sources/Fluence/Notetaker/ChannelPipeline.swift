@@ -526,13 +526,14 @@ actor ChannelPipeline {
         let tokens = (result.tokenTimings ?? []).map {
             TimedToken(text: $0.token, start: $0.startTime, end: $0.endTime, confidence: $0.confidence)
         }
-        let words = WordBuilder.words(from: tokens, offset: start)
+        // FLU-159: numbers as digits, in the words and the text alike (meetings only).
+        let words = MeetingNumbers.words(WordBuilder.words(from: tokens, offset: start))
         return TranscriptSegment(
             source: source,
             speakerID: source == .microphone ? Speaker.meID : Speaker.othersID,
             start: words.first.map { min($0.start, end) } ?? start,
             end: words.last.map { min(max($0.end, start), end) } ?? end,
-            text: corrector.apply(to: text).text,
+            text: MeetingNumbers.text(corrector.apply(to: text).text),
             words: words
         )
     }

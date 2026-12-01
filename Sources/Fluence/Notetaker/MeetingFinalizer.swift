@@ -121,7 +121,7 @@ enum MeetingFinalizer {
             system,
             turns: turns,
             fallbackID: Speaker.othersID,
-            transform: { input.corrector.apply(to: $0).text }
+            transform: { MeetingNumbers.text(input.corrector.apply(to: $0).text) }
         )
         var segments = TranscriptMerger.merge(microphone: mic, system: attribution.segments)
         for index in segments.indices { segments[index].isFinal = true }
@@ -168,7 +168,7 @@ enum MeetingFinalizer {
                 turns: InRoomSpeakers.relabel(consolidated.turns, words: mic.flatMap(\.words)),
                 fallbackID: Speaker.meID,
                 labelPrefix: InRoomSpeakers.labelPrefix,
-                transform: { corrector.apply(to: $0).text }
+                transform: { MeetingNumbers.text(corrector.apply(to: $0).text) }
             )
             Log.speech.info("""
                 mic voices: \(Set(turns.map(\.speaker)).count, privacy: .public) from the diarizer, \

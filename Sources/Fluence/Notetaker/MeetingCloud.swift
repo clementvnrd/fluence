@@ -65,7 +65,7 @@ enum MeetingCloud {
             if words.isEmpty, live.contains(where: { !$0.text.isEmpty }) { throw CloudError.malformed }
             let (segments, turns) = CloudTranscript.channel(
                 words, source: .system, speakerID: Speaker.othersID,
-                transform: { corrector.apply(to: $0).text }
+                transform: { MeetingNumbers.text(corrector.apply(to: $0).text) }
             )
             Log.speech.info("""
                 meeting cloud · \(Int(seconds), privacy: .public)s audio, \
