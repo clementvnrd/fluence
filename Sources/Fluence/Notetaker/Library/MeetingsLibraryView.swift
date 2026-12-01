@@ -389,10 +389,18 @@ private struct MeetingHeader: View {
                     systemImage: { $0.symbol },
                     selection: model.tab
                 ) { model.tab = $0 }
+                .fixedSize()  // at the window's minimum width the labels wrapped mid-word
                 Spacer()
                 if model.tab == .transcript {
+                    let uncertain = UncertainWords.count(in: meeting.segments)
+                    if uncertain > 0 {
+                        StatusChip(text: FrenchFormat.count(uncertain, "mot incertain", "mots incertains"), systemImage: "questionmark.circle")
+                            .fixedSize()
+                    }
+                    // The search gives up the room the chip and the tabs need.
                     SearchWell(text: $model.transcriptQuery, placeholder: "Rechercher dans la transcription…", showsShortcut: false)
-                        .frame(width: 280)
+                        .frame(minWidth: 120, maxWidth: 280)
+                        .layoutPriority(1)
                 } else if meeting.notes != nil {
                     HStack(spacing: 5) {
                         Image(systemName: "sparkles").font(.system(size: 10))
@@ -885,6 +893,25 @@ private struct UtteranceRow: View {
 
     private var speaker: Speaker { meeting.speaker(segment.speakerID) ?? Speaker(id: segment.speakerID) }
     private var isHighlighted: Bool { model.renaming?.id == speaker.id }
+    private var flags: [Bool]? { UncertainWords.flags(in: segment) }
+
+    /// FLU-158: the words the recogniser was unsure of in grey, underlined with dots.
+    private var text: AttributedString {
+        guard let flags else { return AttributedString(segment.text) }
+        var out = AttributedString()
+        for (index, word) in segment.words.enumerated() {
+            if index > 0 { out += AttributedString(" ") }
+            guard flags[index] else { out += AttributedString(word.text); continue }
+            // The word without its closing punctuation, as the export marks « Dupont [?], ».
+            var trail = word.text.reversed().prefix(while: { ".,;:!?…»)\"”".contains($0) }).count
+            if trail == word.text.count { trail = 0 }
+            var piece = AttributedString(String(word.text.dropLast(trail)))
+            piece.swiftUI.foregroundColor = DS.Color.inkSecondary
+            piece.swiftUI.underlineStyle = Text.LineStyle(pattern: .dot, color: DS.Color.inkSecondary)
+            out += piece + AttributedString(String(word.text.suffix(trail)))
+        }
+        return out
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: DS.Space.base) {
@@ -900,12 +927,14 @@ private struct UtteranceRow: View {
                         .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(DS.Color.silkscreen)
                 }
-                Text(segment.text)
+                Text(text)
                     .font(DS.Font.body)
                     .foregroundStyle(DS.Color.ink.opacity(segment.isFinal ? 1 : DS.Library.inkDim))
                     .lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    // shortcut: one tag for the whole line, SwiftUI has none per word inside a Text.
+                    .help(flags == nil ? "" : "Mots en gris : incertains")
             }
             Spacer(minLength: 0)
         }

@@ -298,10 +298,16 @@ struct CounterChip: View {
 struct StatusChip: View {
     let text: String
     var dot: Color = DS.Color.meterGreen
+    /// A grey symbol in place of the dot.
+    var systemImage: String?
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(dot).frame(width: 6, height: 6)
+            if let systemImage {
+                Image(systemName: systemImage).font(.system(size: 11, weight: .medium)).foregroundStyle(DS.Color.inkSecondary)
+            } else {
+                Circle().fill(dot).frame(width: 6, height: 6)
+            }
             Text(text)
                 .font(DS.Font.caption)
                 .foregroundStyle(DS.Color.inkSecondary)
