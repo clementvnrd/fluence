@@ -74,11 +74,12 @@ public enum MarkdownRenderer {
             out.append("## \(words.myNotes)\n\n" + userNotes)
         }
 
-        out.append("## \(words.transcript)\n\n" + (meeting.transcript.isEmpty
-            ? "_\(words.none)_"
-            : meeting.transcript.map { line in
-                "**[\(Clock.format(line.start))] \(escapeInline(line.speaker)):** " + escapeInline(line.text)
-            }.joined(separator: "\n\n")))
+        var transcript = meeting.transcript.map { line in
+            "**[\(Clock.format(line.start))] \(escapeInline(line.speaker)):** " + transcriptText(line)
+        }.joined(separator: "\n\n")
+        // Escaped text never holds a bare « [ », so this finds the markers only.
+        if transcript.contains(uncertainMark) { transcript += "\n\n_\(words.uncertain)_" }
+        out.append("## \(words.transcript)\n\n" + (meeting.transcript.isEmpty ? "_\(words.none)_" : transcript))
 
         return out.joined(separator: "\n\n") + "\n"
     }
@@ -102,6 +103,22 @@ public enum MarkdownRenderer {
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
         return formatter.string(from: date)
+    }
+
+    static let uncertainMark = " [?]"
+
+    /// The line's text escaped, with « [?] » after each uncertain word (FLU-158). The mark goes
+    /// in after escaping, which would print it `\[?\]`, and before the word's closing
+    /// punctuation, so « Dupont [?], » flags Dupont and not what follows.
+    static func transcriptText(_ line: TranscriptLine) -> String {
+        guard !line.uncertainWords.isEmpty else { return escapeInline(line.text) }
+        let uncertain = Set(line.uncertainWords)
+        return line.text.split(separator: " ", omittingEmptySubsequences: false).enumerated().map { index, word in
+            guard uncertain.contains(index) else { return escapeInline(String(word)) }
+            var trail = word.reversed().prefix(while: { ".,;:!?…»)\"”".contains($0) }).count
+            if trail == word.count { trail = 0 }
+            return escapeInline(String(word.dropLast(trail))) + uncertainMark + escapeInline(String(word.suffix(trail)))
+        }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
     }
 
     private static func list(_ lines: [String], none: String) -> String {
@@ -134,7 +151,7 @@ public enum MarkdownRenderer {
 
     private struct Labels {
         let date, duration, participants, recap, nextSteps, decisions, openQuestions: String
-        let myNotes, transcript, due, none, noNotes, untitled: String
+        let myNotes, transcript, due, none, noNotes, untitled, uncertain: String
 
         init(_ language: NotesLanguage) {
             switch language {
@@ -143,11 +160,13 @@ public enum MarkdownRenderer {
                 (recap, nextSteps, decisions, openQuestions) = ("Recap", "Next steps", "Decisions", "Open questions")
                 (myNotes, transcript, due) = ("My notes", "Transcript", "due")
                 (none, noNotes, untitled) = ("None.", "No notes were generated for this meeting.", "Untitled meeting")
+                uncertain = "[?]: uncertain word, to check."
             case .french:
                 (date, duration, participants) = ("Date", "Durée", "Participants")
                 (recap, nextSteps, decisions, openQuestions) = ("Récapitulatif", "Prochaines étapes", "Décisions", "Questions ouvertes")
                 (myNotes, transcript, due) = ("Mes notes", "Transcription", "échéance")
                 (none, noNotes, untitled) = ("Aucune.", "Aucune note n'a été générée pour cette réunion.", "Réunion sans titre")
+                uncertain = "[?] : mot incertain, à vérifier."
             }
         }
     }

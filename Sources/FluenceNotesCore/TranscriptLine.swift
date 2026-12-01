@@ -12,11 +12,15 @@ public struct TranscriptLine: Sendable, Hashable, Codable {
     /// Display name, e.g. "You", "Marie", "Speaker 2".
     public var speaker: String
     public var text: String
+    /// Indices, among the words of `text` split at spaces, of those the recogniser was unsure
+    /// of (FLU-158). Only the export marks them; the notes prompt never sees them.
+    public var uncertainWords: [Int]
 
-    public init(start: TimeInterval, speaker: String, text: String) {
+    public init(start: TimeInterval, speaker: String, text: String, uncertainWords: [Int] = []) {
         self.start = start
         self.speaker = speaker
         self.text = text
+        self.uncertainWords = uncertainWords
     }
 
     /// The line as the model reads it: `[mm:ss] Name: text`.

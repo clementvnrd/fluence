@@ -9,10 +9,12 @@ extension Meeting {
     /// The transcript as display-named lines, in time order.
     var notesLines: [TranscriptLine] {
         segments.sorted { $0.start < $1.start }.map { segment in
-            TranscriptLine(
+            let flags = UncertainWords.flags(in: segment) ?? []
+            return TranscriptLine(
                 start: segment.start,
                 speaker: speaker(segment.speakerID)?.displayName ?? segment.speakerID,
-                text: segment.text
+                text: segment.text,
+                uncertainWords: flags.indices.filter { flags[$0] }
             )
         }
     }
@@ -71,7 +73,9 @@ extension Meeting {
             language: language,
             notes: draft,
             userNotes: userNotes,
-            transcript: notesLines.map { TranscriptLine(start: $0.start, speaker: label($0.speaker), text: $0.text) },
+            transcript: notesLines.map {
+                TranscriptLine(start: $0.start, speaker: label($0.speaker), text: $0.text, uncertainWords: $0.uncertainWords)
+            },
             timeZone: timeZone
         ))
     }
