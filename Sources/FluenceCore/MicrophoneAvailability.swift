@@ -40,4 +40,10 @@ public enum MicrophoneAvailability {
         case .system, .unplugged: "Micro système"
         }
     }
+
+    /// The device actually recording (FLU-152): the chosen one while plugged in, otherwise
+    /// the system input; nil when the system names none.
+    public static func inUseUID(selectedUID: String, availableUIDs: [String], systemDefaultUID: String?) -> String? {
+        state(selectedUID: selectedUID, availableUIDs: availableUIDs) == .present ? selectedUID : systemDefaultUID
+    }
 }

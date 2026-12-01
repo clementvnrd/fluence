@@ -28,4 +28,14 @@ struct MicrophoneAvailabilityTests {
         #expect(MicrophoneAvailability.inUseName(state: .unplugged, presentName: nil) == "Micro système")
         #expect(MicrophoneAvailability.inUseName(state: .system, presentName: nil) == "Micro système")
     }
+
+    /// FLU-152: the meeting's mic row names the device that records, not the stored choice.
+    @Test func theDeviceInUseFallsBackToTheSystemInput() {
+        let uids = ["builtin", "usb-1"]
+        #expect(MicrophoneAvailability.inUseUID(selectedUID: "usb-1", availableUIDs: uids, systemDefaultUID: "builtin") == "usb-1")
+        #expect(MicrophoneAvailability.inUseUID(selectedUID: "usb-gone", availableUIDs: uids, systemDefaultUID: "builtin") == "builtin")
+        #expect(MicrophoneAvailability.inUseUID(selectedUID: "default", availableUIDs: uids, systemDefaultUID: "usb-1") == "usb-1")
+        #expect(MicrophoneAvailability.inUseUID(selectedUID: "", availableUIDs: uids, systemDefaultUID: "builtin") == "builtin")
+        #expect(MicrophoneAvailability.inUseUID(selectedUID: "usb-gone", availableUIDs: [], systemDefaultUID: nil) == nil)
+    }
 }

@@ -15,6 +15,8 @@ final class MeetingSession {
     let speechClock = SpeechClock()
     /// The loudest buffer heard on either channel since the meters last looked (FLU-23).
     let inputLevel = InputLevelBox()
+    /// FLU-152: the same measure on the mic channel alone, for the panel's mic row.
+    let micLevel = InputLevelBox()
     /// FLU-152: the loudest mic sample since the ticker last looked, and what it means.
     private let micPeak = InputLevelBox()
     private var silentMic = SilentMicWatch()
@@ -134,10 +136,13 @@ final class MeetingSession {
         // real-time audio thread, where a lock has no place.
         let micPipeline = micPipeline
         let levels = inputLevel
+        let micLevel = micLevel
         let micPeak = micPeak
         consumers.append(Task.detached(priority: .userInitiated) {
             for await audio in micStream {
-                levels.record(AudioLevel.level(audio.samples))
+                let level = AudioLevel.level(audio.samples)
+                levels.record(level)
+                micLevel.record(level)
                 micPeak.record(audio.samples.lazy.map(abs).max() ?? 0)
                 await micPipeline.consume(audio)
             }

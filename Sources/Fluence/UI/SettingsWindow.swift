@@ -254,21 +254,7 @@ struct DictationSettingsSection: View {
     private var microphoneMenu: some View {
         HStack(spacing: 6) {
             MenuChip(title: microphoneName) {
-                Button {
-                    settings.selectMicrophone(nil)
-                } label: {
-                    if isDefaultMicrophone { Label("Système (par défaut)", systemImage: "checkmark") } else { Text("Système (par défaut)") }
-                }
-                if !devices.isEmpty {
-                    Divider()
-                    ForEach(devices) { device in
-                        Button {
-                            settings.selectMicrophone(device)
-                        } label: {
-                            if settings.selectedMicrophoneUID == device.id { Label(device.name, systemImage: "checkmark") } else { Text(device.name) }
-                        }
-                    }
-                }
+                MicrophoneChoices(devices: devices)
             }
             .frame(maxWidth: 220)
             Button {

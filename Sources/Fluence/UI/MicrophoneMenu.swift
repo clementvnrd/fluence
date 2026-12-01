@@ -6,34 +6,11 @@ import SwiftUI
 /// The same choice as Réglages › Dictée › Microphone (`Settings.selectMicrophone`).
 struct MicrophoneMenu: View {
     var height: CGFloat = 26
-    @State private var settings = Settings.shared
     @State private var devices: [AudioInputDevice] = []
-
-    private var isSystem: Bool {
-        MicrophoneAvailability.state(selectedUID: settings.selectedMicrophoneUID, availableUIDs: []) == .system
-    }
 
     var body: some View {
         Menu {
-            Button {
-                settings.selectMicrophone(nil)
-            } label: {
-                if isSystem { Label("Système (par défaut)", systemImage: "checkmark") } else { Text("Système (par défaut)") }
-            }
-            if !devices.isEmpty {
-                Divider()
-                ForEach(devices) { device in
-                    Button {
-                        settings.selectMicrophone(device)
-                    } label: {
-                        if settings.selectedMicrophoneUID == device.id {
-                            Label(device.name, systemImage: "checkmark")
-                        } else {
-                            Text(device.name)
-                        }
-                    }
-                }
-            }
+            MicrophoneChoices(devices: devices)
         } label: {
             // CapButton's look, as a menu.
             HStack(spacing: 6) {
@@ -61,5 +38,38 @@ struct MicrophoneMenu: View {
         // device plugged in since shows up.
         .onAppear { devices = AudioDevices.availableInputDevices() }
         .onHover { if $0 { devices = AudioDevices.availableInputDevices() } }
+    }
+}
+
+/// The items of every microphone menu (FLU-152): « Système (par défaut) », then the devices,
+/// a checkmark on the choice. Picking one sets the app's single microphone choice.
+struct MicrophoneChoices: View {
+    let devices: [AudioInputDevice]
+    private var settings: Settings { .shared }
+
+    private var isSystem: Bool {
+        MicrophoneAvailability.state(selectedUID: settings.selectedMicrophoneUID, availableUIDs: []) == .system
+    }
+
+    var body: some View {
+        Button {
+            settings.selectMicrophone(nil)
+        } label: {
+            if isSystem { Label("Système (par défaut)", systemImage: "checkmark") } else { Text("Système (par défaut)") }
+        }
+        if !devices.isEmpty {
+            Divider()
+            ForEach(devices) { device in
+                Button {
+                    settings.selectMicrophone(device)
+                } label: {
+                    if settings.selectedMicrophoneUID == device.id {
+                        Label(device.name, systemImage: "checkmark")
+                    } else {
+                        Text(device.name)
+                    }
+                }
+            }
+        }
     }
 }
