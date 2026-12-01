@@ -52,7 +52,7 @@ public enum CloudTranscript {
 
         func close() {
             guard let first = run.first?.word, let last = run.last?.word else { return }
-            let words = run.map(\.word)
+            let words = MeetingNumbers.words(run.map(\.word)) // FLU-159, as the local pass
             segments.append(TranscriptSegment(
                 source: source, speakerID: speakerID, start: first.start, end: last.end,
                 text: transform(words.map(\.text).joined(separator: " ")), words: words

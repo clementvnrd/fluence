@@ -314,3 +314,46 @@ the 6 conditions:
   headphones.
 
 Not measured: a real Mac speaker-to-mic path, music or system sounds as far end, Bluetooth mics.
+
+## Meetings: numbers as digits (FLU-159)
+
+Clément hands meeting transcripts to Claude, so amounts, percentages and dates must be readable.
+On the far end of the 2026-12-01 call, 0.2.7 matched 62 % of the reference's numbers against
+Wispr Flow's 97 %, yet deleted only 2. Counted on 4 of his meetings (3 calls, 1 in person; 0.2.7
+replay vs Wispr Flow's refined transcript, local only): of 191 numbers the reference writes in
+digits, 0.2.7 missed 71. 25 of those it wrote as a single number word at the same place (« deux »
+9, « zéro » 6, « trois » 5, « quatre » 2, « six » 2, « cinq » 1). The others were other digits
+(10), other words (21) or deleted (15). Parakeet already writes most compound numbers, years and
+percentages as digits.
+
+`MeetingNumbers` (FluenceMeetingCore, contract `meeting-number-vectors.json`) rewrites meeting
+segments' text, after the dictionary, and their words: the words of one number become one word
+spanning their times. It runs on the local pass, its retries and the cloud pass, never on
+dictation. The rules follow the reference's own style:
+
+* compounds (« vingt-trois », « deux mille vingt-six », 1990-reform hyphens), decimals
+  (« virgule ») and percentages (« pour cent » → %; the reference wrote % 8 times, « pour cent »
+  never) always convert. Numbers from 10 000 up are grouped by three, and « 2 millions » keeps its
+  word;
+* a lone number word converts, except « un » / « une » (an article) and « deux », « trois »,
+  « neuf », « cent », « mille », which convert only before a unit (%, heure(s), h, euro(s), €). The
+  reference wrote « deux » 32 times against « 2 » 9 times, and « trois » 13 against 9;
+  « zéro » → 0 won 6 and lost 1;
+* not converted: ordinals (17 in words, 9 in digits in the reference), « euros » → €
+  (2 against 1: too few to decide), and the « heures » of a time (« 15 heures 30 »: « N heures » 9
+  against « N h » 3).
+
+Replay, B = 0.2.7, N = B + `MeetingNumbers`, raw / fair WER % and number recall
+(digits and number words in the reference) / digit recall:
+
+| | Vous (mic, 3 calls) | Others (system, 3 calls) | Room (mic, 1 in person) | All |
+|---|---|---|---|---|
+| B, WER | 43.54 / 42.57 | 15.63 / 13.61 | 20.59 / 19.39 | 22.90 / 21.36 |
+| **N, WER** | **43.54 / 42.57** | **15.56 / 13.54** | **20.56 / 19.36** | **22.86 / 21.32** |
+| B, numbers / digits | 58.2 / 54.5 % | 71.4 / 68.0 % | 67.4 / 52.0 % | 67.3 / 62.8 % |
+| **N, numbers / digits** | **58.2 / 54.5 %** | **77.6 / 76.2 %** | **72.1 / 60.0 %** | **71.6 / 69.1 %** |
+
+On the far end of the 2026-12-01 call, number recall goes from 62.1 to 86.2 % (digits 47.4 →
+84.2 %). It gains 12 reference words and loses 1 (a « zéro » the reference kept as a word: +0.04
+pt on that one channel, whose group still goes down). No compound number occurred in these
+meetings, so the compound, decimal and percentage rules are pinned by the vectors only.
