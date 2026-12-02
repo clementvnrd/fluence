@@ -64,6 +64,9 @@ TypeScript").
   punctuation. Turbo matches Ultra's accuracy but is unusable for dictation on an M1/M2.
 * The default engine for a new install stays Apple (nothing to download before the first
   dictation); changing that is a separate choice.
+* **Parakeet vocabulary boosting is removed** (FLU-158): FluidAudio's CTC keyword spotting +
+  rescoring made every set worse (meetings 22.9 → 27.9 % of words wrong, FLEURS dictation
+  6.7 → 10.2 %) and ran 2.5× slower.
 
 ## The models proposed (and why they are not in)
 

@@ -99,7 +99,6 @@ enum DiagnosticExport {
             ("pushToTalkKey", settings.pushToTalkKey.rawValue),
             // A device UID can carry the device's name: only whether one was chosen.
             ("microphone", settings.selectedMicrophoneUID == "default" ? "system" : "chosen"),
-            ("parakeetVocabularyBoost", flag(settings.parakeetVocabularyBoost)),
             ("learnFromEdits", flag(settings.learnFromEdits)),
             ("smartCleanupOnWhisper", flag(settings.smartCleanupOnWhisper)),
             ("appAwareStyles", flag(settings.appAwareStylesEnabled)),
