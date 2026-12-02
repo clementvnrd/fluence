@@ -15,12 +15,7 @@ struct MeetingMicrophoneRow: View {
 
     /// The device that records: the chosen one, or the system input standing in for it.
     private var device: AudioInputDevice? {
-        let uid = MicrophoneAvailability.inUseUID(
-            selectedUID: settings.selectedMicrophoneUID,
-            availableUIDs: devices.map(\.id),
-            systemDefaultUID: devices.first(where: \.isDefault)?.id
-        )
-        return devices.first { $0.id == uid }
+        MicrophoneName.inUse(devices, selectedUID: settings.selectedMicrophoneUID)
     }
 
     private var name: String { device?.name ?? "Micro système" }

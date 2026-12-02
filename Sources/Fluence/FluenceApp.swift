@@ -394,7 +394,11 @@ private struct MenuContent: View {
     }
 
     var body: some View {
-        // FLU-80: a downloaded update first, alone in its section.
+        // FLU-158: the microphone, to switch it in one click.
+        MenuBarMicrophoneMenu()
+        Divider()
+
+        // FLU-80: a downloaded update, alone in its section.
         UpdateReadyMenuItem()
 
         // FLU-59: the way back to the app from the menu bar, first and plain.

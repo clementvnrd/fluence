@@ -226,6 +226,16 @@ enum MicrophoneName {
         let state = MicrophoneAvailability.state(selectedUID: uid, availableUIDs: devices.map(\.id))
         return MicrophoneAvailability.inUseName(state: state, presentName: devices.first { $0.id == uid }?.name)
     }
+
+    /// The device that records (FLU-152): the chosen one, or the system input standing in for it.
+    static func inUse(_ devices: [AudioInputDevice], selectedUID: String) -> AudioInputDevice? {
+        let uid = MicrophoneAvailability.inUseUID(
+            selectedUID: selectedUID,
+            availableUIDs: devices.map(\.id),
+            systemDefaultUID: devices.first(where: \.isDefault)?.id
+        )
+        return devices.first { $0.id == uid }
+    }
 }
 
 /// FLU-37: whether the chosen microphone is plugged in, read without listing devices when

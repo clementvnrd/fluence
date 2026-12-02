@@ -1,3 +1,4 @@
+import CoreAudio
 import FluenceCore
 import SwiftUI
 
@@ -70,6 +71,41 @@ struct MicrophoneChoices: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// « Micro : <device in use> › », first in the menu bar's menu (FLU-158): the same choices as
+/// Réglages, so dictation and a running meeting follow.
+struct MenuBarMicrophoneMenu: View {
+    private let inputs = InputDevices.shared
+
+    var body: some View {
+        let device = MicrophoneName.inUse(inputs.list, selectedUID: Settings.shared.selectedMicrophoneUID)
+        Menu {
+            MicrophoneChoices(devices: inputs.list)
+        } label: {
+            Label("Micro : \(device?.name ?? "Micro système")", systemImage: device?.iconName ?? "mic.fill")
+        }
+    }
+}
+
+/// The input devices, kept current by CoreAudio (FLU-158): the menu bar's menu is built ahead
+/// of time, so it cannot list the devices as it opens. Listing devices opens no microphone.
+@MainActor
+@Observable
+final class InputDevices {
+    static let shared = InputDevices()
+    private(set) var list = AudioDevices.availableInputDevices()
+
+    private init() {
+        // A device plugged in or removed, or another system input chosen in Réglages Système.
+        let block: AudioObjectPropertyListenerBlock = { _, _ in
+            Task { @MainActor in InputDevices.shared.list = AudioDevices.availableInputDevices() }
+        }
+        for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
+            var address = CoreAudioObjects.address(selector)
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
         }
     }
 }
