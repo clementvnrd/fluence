@@ -27,6 +27,10 @@ final class MeetingSession {
     /// On « Automatique », the call app may open its mic after the recording starts: its
     /// device is looked for again during these first seconds.
     private static let callAppSearch: TimeInterval = 10
+    /// The device `silentMic` is watching; another one has to be heard again (FLU-153).
+    private var watchedDevice: UInt32 = 0
+    /// The mic cannot start: only the call is recorded until it comes back (FLU-153).
+    private(set) var isMicLost = false
     /// Meeting time the app was last seen on the mic (call-ended rule).
     var appLastOnMic: TimeInterval = 0
     /// Remote display names read from the meeting window so far, cleaned, and whether its
@@ -137,8 +141,9 @@ final class MeetingSession {
             hasSystemChannel: self.tap != nil, corrector: corrector, callbacks: callbacks
         )
 
-        // The level is measured here rather than in the capture callbacks: those run on the
-        // real-time audio thread, where a lock has no place.
+        // The level is measured here rather than in the capture callbacks: the tap's runs on the
+        // real-time audio thread, where a lock has no place. The mic's peak is the exception,
+        // taken where it arrives (FLU-153): a stalled consumer is not a silent mic.
         let micPipeline = micPipeline
         let levels = inputLevel
         let micLevel = micLevel
@@ -148,7 +153,6 @@ final class MeetingSession {
                 let level = AudioLevel.level(audio.samples)
                 levels.record(level)
                 micLevel.record(level)
-                micPeak.record(audio.samples.lazy.map(abs).max() ?? 0)
                 await micPipeline.consume(audio)
             }
         })
@@ -164,8 +168,19 @@ final class MeetingSession {
         do {
             try mic.start(
                 deviceUID: routeMicrophone(),
-                onAudio: { dropped.note(micContinuation.yield($0)) },
-                onFailure: { _ in Task { @MainActor in onFailure(.captureFailed) } }
+                onAudio: { audio in
+                    // AVAudioEngine's tap thread, not the real-time one.
+                    micPeak.record(audio.samples.lazy.map(abs).max() ?? 0)
+                    dropped.note(micContinuation.yield(audio))
+                },
+                onLost: { [weak self] lost in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        // With no call side either, nothing is left to record.
+                        if lost, !self.hasSystemAudio { onFailure(.captureFailed) }
+                        self.isMicLost = lost
+                    }
+                }
             )
         } catch {
             self.tap?.stop()
@@ -250,9 +265,14 @@ final class MeetingSession {
         }
     }
 
-    /// Called once a second: true while the mic has carried only near-silence for a while
-    /// (FLU-152: a muted input, a closed MacBook's built-in mic).
+    /// Called once a second: true while the mic is dead (FLU-152: a muted input, a closed
+    /// MacBook's built-in mic; FLU-153: not a quiet headset).
     func isMicSilent() -> Bool {
+        let device = mic.openedDevice.load(ordering: .relaxed)
+        if device != watchedDevice {
+            watchedDevice = device
+            silentMic.deviceOpened(at: elapsed)
+        }
         silentMic.update(peak: micPeak.take(), at: elapsed)
         return silentMic.isSilent
     }

@@ -55,6 +55,8 @@ final class MeetingController {
     private(set) var notice: String?
     /// FLU-152: the mic has carried only near-silence for a while (amber in the pill).
     private(set) var isMicSilent = false
+    /// The silent mic's name, read when it fell silent, for the pill's tooltip (FLU-153).
+    private(set) var silentMicName: String?
     private(set) var lastStopReason: StopReason?
 
     /// The per-meeting "keep audio" checkbox (decision FLU-9 #2).
@@ -271,7 +273,7 @@ final class MeetingController {
             )
             self.session = session
             if !session.hasSystemAudio {
-                notice = "Seul votre micro est enregistré : Fluence n'a pas pu capter l'audio de l'appel."
+                notice = MeetingNotice.micOnly
             }
             try MeetingStore.shared.save(meeting)
         } catch {
@@ -287,11 +289,16 @@ final class MeetingController {
         holdOffIdleSleep()
         showRecordingPanel()
         if !pendingDownloads.isEmpty {
-            notice = "Téléchargement des modèles locaux depuis Hugging Face (une seule fois) : " + pendingDownloads.joined(separator: ", ") + "."
+            show("Téléchargement des modèles locaux depuis Hugging Face (une seule fois) : " + pendingDownloads.joined(separator: ", ") + ".")
         }
         Log.app.info("meeting recording started (\(meeting.trigger.rawValue, privacy: .public))")
         runTicker()
         runLevelMeter()
+    }
+
+    /// FLU-153: the one notice line goes to the more important message.
+    private func show(_ message: String) {
+        if MeetingNotice.replaces(notice, with: message) { notice = message }
     }
 
     private func fail(_ message: String) {
@@ -371,16 +378,27 @@ final class MeetingController {
 
                 switch session.checkSystemAudio() {
                 case .quiet: break
-                case .warn(let message): self.notice = message
+                case .warn(let message): self.show(message)
                 case .recovered:
-                    if let notice = self.notice, notice == TapWatchdog.permissionNotice || notice.hasPrefix("Le son de l'appel est coupé") {
+                    if let notice = self.notice, notice == TapWatchdog.permissionNotice || notice == TapWatchdog.callLostNotice {
                         self.notice = nil
                     }
                 }
                 session.followMicrophoneChoice()
                 if self.micUID != session.micRoute.uid { self.micUID = session.micRoute.uid }
-                let silent = session.isMicSilent()
+                if session.isMicLost {
+                    self.show(MeetingNotice.micLost)
+                } else if self.notice == MeetingNotice.micLost {
+                    self.notice = nil
+                }
+                // The watch is fed every tick; a lost mic shows in the pill at once.
+                let silent = session.isMicSilent() || session.isMicLost
                 if silent != self.isMicSilent {
+                    if silent {
+                        self.silentMicName = MicrophoneName.inUse(
+                            AudioDevices.availableInputDevices(), selectedUID: Settings.shared.selectedMicrophoneUID
+                        )?.name
+                    }
                     self.isMicSilent = silent
                     Log.audio.info("meeting mic \(silent ? "silent" : "hears sound again", privacy: .public)")
                 }
@@ -388,7 +406,7 @@ final class MeetingController {
                 if let message = DroppedAudio.notice(blocks: dropped) {
                     Log.audio.error("meeting audio: \(dropped) blocks dropped, transcription behind")
                     Diagnostics.error("meeting.audio.dropped")
-                    self.notice = message
+                    self.show(message)
                 }
                 if tick % 10 == 0 { self.autosave() }
                 if tick % 20 == 5, NotetakerSettings.shared.readNamesFromMeetingWindow { session.readParticipants() }

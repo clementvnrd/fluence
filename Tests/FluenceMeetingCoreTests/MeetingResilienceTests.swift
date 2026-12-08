@@ -59,7 +59,9 @@ struct TapWatchdogTests {
     }
 
     @Test func noticesAreFrenchAndHonest() {
-        #expect(TapWatchdog.notice(nextTryIn: 20).contains("20\u{00A0}s"))
+        // FLU-153: no countdown, which went stale between rebuilds.
+        let hasDigit = TapWatchdog.callLostNotice.contains { $0.isNumber }
+        #expect(!hasDigit)
         #expect(DroppedAudio.notice(blocks: 0) == nil)
         #expect(DroppedAudio.notice(blocks: 3) != nil)
     }
@@ -189,7 +191,7 @@ struct TapWatchdogReplayTests {
         #expect(waits.last ?? 0 >= 60)
         // A meeting app's tap keeps being retried (FLU-32), with the honest message.
         #expect(replay.rebuildTimes.count > TapWatchdog.globalRebuildLimit)
-        #expect(replay.notices.dropFirst().allSatisfy { $0?.hasPrefix("Le son de l'appel est coupé") == true })
+        #expect(replay.notices.dropFirst().allSatisfy { $0 == TapWatchdog.callLostNotice })
     }
 
     @Test func onlySustainedSoundRecoversAndResetsTheBackoff() {

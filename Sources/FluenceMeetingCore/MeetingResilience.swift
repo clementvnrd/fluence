@@ -129,7 +129,7 @@ public struct TapWatchdog: Sendable {
             defer { warnedPermission = true }
             return .rebuild(notice: warnedPermission ? nil : Self.permissionNotice)
         }
-        return .rebuild(notice: isGlobal ? nil : Self.notice(nextTryIn: Self.delay(afterRebuilds: rebuilds)))
+        return .rebuild(notice: isGlobal ? nil : Self.callLostNotice)
     }
 
     /// Wait after the `rebuilds`-th rebuild before the next one.
@@ -149,9 +149,8 @@ public struct TapWatchdog: Sendable {
     }
 
     /// The message while the call's sound is missing, after a rebuild did not bring it back.
-    public static func notice(nextTryIn seconds: TimeInterval) -> String {
-        "Le son de l'appel est coupé. Fluence réessaie dans \(Int(seconds.rounded()))\u{00A0}s ; votre micro continue d'être enregistré."
-    }
+    /// FLU-153: no countdown; it was set at one rebuild and stale until the next.
+    public static let callLostNotice = "Fluence n'entend plus l'appel ; votre micro est bien enregistré."
 }
 
 /// FLU-32: a meeting's audio blocks wait in a bounded queue for transcription. When the

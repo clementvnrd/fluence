@@ -300,8 +300,8 @@ private struct RecordingPill: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(SilentMicWatch.notice)
-                .accessibilityLabel(SilentMicWatch.notice)
+                .help(SilentMicWatch.notice(device: controller.silentMicName))
+                .accessibilityLabel(SilentMicWatch.notice(device: controller.silentMicName))
             }
             Rectangle().fill(DS.Color.seam).frame(width: 1, height: 18)
             Button { controller.isPanelExpanded = true } label: {
