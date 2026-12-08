@@ -2,6 +2,7 @@ import FluenceCore
 import FluenceDictionary
 import AVFoundation
 import AppKit
+import CoreAudio
 import Foundation
 import Observation
 import OSLog
@@ -369,8 +370,10 @@ final class DictationController {
             NameFixerFormatter.prewarm(terms: DictionaryStore.shared.biasPhrases, language: session.language)
         }
 
-        // Without a grant there's nothing to open yet; `prepare` asks first.
-        if Permissions.hasMicrophone {
+        // Without a grant there's nothing to open yet; `prepare` asks first. A Bluetooth
+        // headset's microphone switches it to its call profile: `prepare` opens it once the
+        // music is paused (FLU-153).
+        if Permissions.hasMicrophone, !(MediaPause.shared.isPausing && Self.recordsFromBluetooth()) {
             guard startCapture(for: session) else { return }
         }
 
@@ -420,6 +423,10 @@ final class DictationController {
     /// checks it is still the current one, and stands down if not.
     private func prepare(_ session: DictationSession) async {
         if !session.captureStarted {
+            let deadline = HostClock.now + MediaPausePolicy.pauseHeadStart
+            while MediaPause.shared.isPausing, HostClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
             guard await Permissions.requestMicrophone() else {
                 if self.session === session {
                     fail(.microphoneDenied)
@@ -1344,6 +1351,13 @@ final class DictationController {
 
     fileprivate static func app(_ running: NSRunningApplication?) -> InsertTargetPolicy.App? {
         running.map { InsertTargetPolicy.App(processID: $0.processIdentifier, bundleID: $0.bundleIdentifier) }
+    }
+
+    /// The microphone dictation is about to open belongs to a Bluetooth headset.
+    private static func recordsFromBluetooth() -> Bool {
+        let devices = AudioDevices.availableInputDevices()
+        let transport = MicrophoneName.inUse(devices, selectedUID: Settings.shared.selectedMicrophoneUID)?.transportType
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
     /// The name of the microphone dictation listens to, for « Rien entendu ». A device name,
