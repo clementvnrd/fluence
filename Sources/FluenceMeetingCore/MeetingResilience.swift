@@ -31,6 +31,10 @@ public enum RecoveryPlan {
 /// FLU-153: only sound held for `sustainedSignal` seconds ends a silence (a fresh tap can give
 /// a one-second blip and go quiet again), and a global tap gets `globalRebuildLimit` rebuilds
 /// per silence: « something plays » then means any app holding the output open, often silent.
+///
+/// FLU-153 (area 2): a tap whose IOProc never runs while the app plays gets no audio at all, and
+/// rebuilding the same tap changes nothing: it is widened instead (bundle IDs → processes →
+/// global). A new output, rate or tap format rebuilds the tap once the route has settled.
 public struct TapWatchdog: Sendable {
     /// Silence on the tap, while the app plays, before anything is done.
     public static let silenceThreshold: TimeInterval = 5
@@ -40,6 +44,11 @@ public struct TapWatchdog: Sendable {
     public static let globalRebuildLimit = 3
     /// Sound heard within this many seconds counts as uninterrupted (the watchdog ticks every second).
     static let soundGap: TimeInterval = 1.5
+    /// Seconds without a single IO callback, while the source plays, before the tap is widened.
+    public static let noIOThreshold: TimeInterval = 3
+    /// Seconds the route must stay quiet before the tap is rebuilt on it (Bluetooth posts
+    /// several changes while it switches profile).
+    public static let routeSettle: TimeInterval = 1
 
     /// Shown with a button to System Settings; the full path is in the button's help.
     public static let permissionNotice = "Fluence n'entend pas l'appel."
@@ -50,30 +59,55 @@ public struct TapWatchdog: Sendable {
         case rebuild(notice: String?)
         /// Sound held after a rebuild: a watchdog message can go.
         case recovered
+        /// No audio reaches the tap at all: rebuild it one scope wider.
+        case widen
     }
 
     private let isGlobal: Bool
     private var lastRebuild: TimeInterval?
     private var rebuilds = 0
     private var soundSince: TimeInterval?
-    /// Any tap of this meeting carried sound: the permission is granted.
-    private var heardOnce = false
+    private var routeChangedAt: TimeInterval?
+    /// A tap carried sound, in this meeting or ever on this Mac: the permission is granted.
+    private var heardOnce: Bool
     private var warnedPermission = false
 
-    /// - Parameter global: the tap listens to every app but Fluence (no meeting app known).
-    public init(global: Bool) {
+    /// - Parameters:
+    ///   - global: the tap listens to every app but Fluence (no meeting app known).
+    ///   - heardOnThisMac: a tap already carried sound on this Mac, so the permission was granted.
+    public init(global: Bool, heardOnThisMac: Bool = false) {
         isGlobal = global
+        heardOnce = heardOnThisMac
     }
 
     /// Fed once a second with the tap in use; `sourcePlaying` is only read during a silence.
+    /// - Parameters:
+    ///   - routeChanged: the default output, the aggregate's rate or the tap's format changed
+    ///     since the last call.
+    ///   - secondsSinceCallback: since the tap's IOProc last ran (since its start if never).
+    ///   - canWiden: the tap in use is narrower than a global tap.
     public mutating func update(
         at now: TimeInterval,
         secondsSinceSignal: TimeInterval,
         everHadSignal: Bool,
-        sourcePlaying: @autoclosure () -> Bool
+        sourcePlaying: @autoclosure () -> Bool,
+        routeChanged: Bool = false,
+        secondsSinceCallback: TimeInterval = 0,
+        canWiden: Bool = false
     ) -> Decision {
         if everHadSignal { heardOnce = true }
         soundSince = everHadSignal && secondsSinceSignal < Self.soundGap ? (soundSince ?? now) : nil
+
+        // A route change is not a failure: one quiet rebuild once it settles, and the waits start over.
+        if routeChanged { routeChangedAt = now }
+        if let changed = routeChangedAt {
+            guard now - changed >= Self.routeSettle else { return .wait }
+            routeChangedAt = nil
+            rebuilds = 0
+            lastRebuild = nil
+            return .rebuild(notice: nil)
+        }
+        if canWiden, secondsSinceCallback >= Self.noIOThreshold, sourcePlaying() { return .widen }
 
         guard secondsSinceSignal >= Self.silenceThreshold, sourcePlaying() else {
             guard rebuilds > 0, let soundSince, now - soundSince >= Self.sustainedSignal else { return .wait }
@@ -90,11 +124,12 @@ public struct TapWatchdog: Sendable {
         // The first rebuild usually works unnoticed; say something only when it did not.
         guard rebuilds >= 2 else { return .rebuild(notice: nil) }
         // Original and rebuilt taps both silent while the source plays: most likely refused.
-        if !heardOnce {
+        // Not for a global tap, whose « source » is any app holding its output open.
+        if !heardOnce, !isGlobal {
             defer { warnedPermission = true }
             return .rebuild(notice: warnedPermission ? nil : Self.permissionNotice)
         }
-        return .rebuild(notice: isGlobal ? nil : Self.notice(nextTryIn: Self.delay(afterRebuilds: rebuilds)))
+        return .rebuild(notice: isGlobal ? nil : Self.callLostNotice)
     }
 
     /// Wait after the `rebuilds`-th rebuild before the next one.
@@ -114,9 +149,8 @@ public struct TapWatchdog: Sendable {
     }
 
     /// The message while the call's sound is missing, after a rebuild did not bring it back.
-    public static func notice(nextTryIn seconds: TimeInterval) -> String {
-        "Le son de l'appel est coupé. Fluence réessaie dans \(Int(seconds.rounded()))\u{00A0}s ; votre micro continue d'être enregistré."
-    }
+    /// FLU-153: no countdown; it was set at one rebuild and stale until the next.
+    public static let callLostNotice = "Fluence n'entend plus l'appel ; votre micro est bien enregistré."
 }
 
 /// FLU-32: a meeting's audio blocks wait in a bounded queue for transcription. When the

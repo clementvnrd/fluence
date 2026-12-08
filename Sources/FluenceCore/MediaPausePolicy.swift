@@ -24,23 +24,25 @@ public enum MediaPausePolicy {
         "com.tidal.desktop", "com.amazon.music", "tv.plex.plexamp", "com.colliderli.iina",
         "org.videolan.vlc", "com.google.chrome", "com.microsoft.edgemac", "com.brave.browser",
         "org.mozilla.firefox", "company.thebrowser.browser", "com.operasoftware.opera",
-        "com.vivaldi.vivaldi", "net.imput.helium", "app.zen-browser.zen",
+        "com.vivaldi.vivaldi", "net.imput.helium", "app.zen-browser.zen", "company.thebrowser.dia",
+        "ai.perplexity.comet", "org.mozilla.plugincontainer", "org.mozilla.firefoxdeveloperedition",
+        "org.mozilla.nightly", "rocks.spotifast.spotifast",
     ]
 
-    /// Apple's always-on listening (Siri, Sound Recognition): its microphone use is not a call.
-    static let listeners = ["com.apple.corespeech", "com.apple.assistantd", "com.apple.accessibility.heard"]
-
     /// The players to pause at key-down; empty leaves everything alone.
+    /// - Parameter callApps: `MeetingApps`' bundle prefixes. Only one of them holding the
+    ///   microphone is a call: Spotifast, Siri or a recorder keep an input open with no one on
+    ///   the line (FLU-153).
     public static func playersToPause(
         _ processes: [AudioProcess],
         ownBundleID: String,
+        callApps: [String],
         meetingRecording: Bool,
         enabled: Bool
     ) -> Set<String> {
         guard enabled, !meetingRecording else { return [] }
-        let others = processes.filter { !$0.bundleID.isEmpty && !matches($0.bundleID, [ownBundleID.lowercased()]) }
-        // Another app holds the microphone: a call (Zoom, FaceTime, Meet in a browser).
-        if others.contains(where: { $0.isInput && !matches($0.bundleID, listeners) }) { return [] }
+        let others = processes.filter { !$0.bundleID.isEmpty && !matches($0.bundleID, [ownBundleID]) }
+        if others.contains(where: { $0.isInput && matches($0.bundleID, callApps) }) { return [] }
         return Set(others.filter { $0.isOutput && matches($0.bundleID, players) }.map(\.bundleID))
     }
 
@@ -63,6 +65,33 @@ public enum MediaPausePolicy {
             }
         }
         return (script, mute)
+    }
+
+    /// The longest the microphone waits for the music to pause when it is a Bluetooth headset's:
+    /// opening it switches the headset to its call profile (FLU-153).
+    public static let pauseHeadStart: Double = 0.3
+
+    /// The default output and its rate. A Bluetooth headset plays music at 44.1 or 48 kHz and
+    /// drops to 16 or 24 kHz while its microphone is open.
+    public struct Output: Equatable, Sendable {
+        public let device: UInt32
+        public let rate: Double
+
+        public init(device: UInt32, rate: Double) {
+            self.device = device
+            self.rate = rate
+        }
+    }
+
+    /// The longest Play waits for the headset to get its music profile back.
+    public static let resumeTimeout: Double = 3
+
+    /// Whether Play may go now: the output is back at the rate the dictation found it at, is
+    /// another device, or the wait ran out. Sooner, the music came back muffled and quieter,
+    /// then jumped when the headset switched back (FLU-153).
+    public static func mayResume(before: Output?, now: Output?, waited: Double) -> Bool {
+        guard let before, let now, now.device == before.device, waited < resumeTimeout else { return true }
+        return now.rate >= before.rate
     }
 
     /// What Fluence holds while dictating: the apps it paused by script, the taps muting the others.
@@ -112,6 +141,6 @@ public enum MediaPausePolicy {
     /// The ID itself or one of its helpers (`com.google.Chrome.helper`), never a look-alike.
     private static func matches(_ bundleID: String, _ prefixes: [String]) -> Bool {
         let id = bundleID.lowercased()
-        return prefixes.contains { id == $0 || id.hasPrefix($0 + ".") }
+        return prefixes.contains { id == $0.lowercased() || id.hasPrefix($0.lowercased() + ".") }
     }
 }

@@ -3,6 +3,7 @@ import AudioToolbox
 import CoreAudio
 import FluenceCore
 import Foundation
+import Synchronization
 
 /// Microphone capture, delivered as mono float32 at the device's own sample rate.
 ///
@@ -33,16 +34,17 @@ final class AudioCapture: @unchecked Sendable {
     private var sink: TapSink?
     /// What the tap was installed with, to tell a harmless configuration change from a real one.
     private var installedFormat: CaptureConfigurationPolicy.Format?
-    /// Configuration changes recovered from during this capture. A device that keeps
-    /// flapping ends the dictation instead of looping.
-    private var recoveries = 0
-    private static let maximumRecoveries = 3
+    /// This capture's recoveries: when the input has settled, and whether it is flapping.
+    private var recovery = CaptureConfigurationPolicy.Recovery()
+    /// A recovery waits for the input to settle: further notifications join it.
+    private var recovering = false
 
     var isRunning: Bool { sink != nil }
 
-    /// The microphone picked in Settings (Clement's picker): a Core Audio device UID, or nil
-    /// for the system input. Applied to this engine's input only — the Mac's own default
-    /// input is never changed. Read at every start, so a new choice takes effect next hold.
+    /// The microphone this capture records from (FLU-153: the choice made in Réglages, or
+    /// the one `MicrophoneRouting` picks): a Core Audio device UID, or nil for the system
+    /// input. Applied to this engine's input only — the Mac's own default input is never
+    /// changed. Chosen at every start, so a new choice or device takes effect next hold.
     private var deviceUID: String?
 
     init() {
@@ -63,7 +65,12 @@ final class AudioCapture: @unchecked Sendable {
     ) throws {
         guard sink == nil else { return }
         let sink = TapSink(onBuffer: onBuffer, onLevel: onLevel, onInterrupted: onInterrupted)
-        recoveries = 0
+        let devices = AudioDevices.availableInputDevices()
+        let route = AudioDevices.dictationRoute(deviceUID ?? MicrophoneAvailability.systemUID, devices: devices)
+        let deviceUID = AudioDevices.captureUID(route, devices: devices)
+        Log.audio.info("dictation mic: \(route.reason.rawValue, privacy: .public)")
+        recovery = .init()
+        recovering = false
         if deviceUID != self.deviceUID {
             // A different device: start from a fresh engine rather than re-pointing a
             // running one's input unit.
@@ -143,6 +150,10 @@ final class AudioCapture: @unchecked Sendable {
             needsRebuild = true // idle: the next start builds a fresh engine
             return
         }
+        guard !recovering else {
+            recovery.changed(at: ProcessInfo.processInfo.systemUptime) // still switching: wait longer
+            return
+        }
         // Choosing a microphone posts this as well, with the engine running on the format the
         // tap already has: not a failure (FLU-62).
         let current = CaptureConfigurationPolicy.Format(engine.inputNode.inputFormat(forBus: 0))
@@ -150,6 +161,8 @@ final class AudioCapture: @unchecked Sendable {
             return
         }
         needsRebuild = true
+        recovering = true
+        recovery.changed(at: ProcessInfo.processInfo.systemUptime)
 
         // Not inside the notification: AVFoundation says the engine must not be torn down
         // from its own configuration-change handler.
@@ -161,34 +174,59 @@ final class AudioCapture: @unchecked Sendable {
     /// Picks the capture back up on the new configuration when there still is an input.
     ///
     /// Continuing rather than ending is deliberate: Bluetooth headsets switch profile — and
-    /// sample rate — the moment their mic opens, which posts this notification right after
-    /// every start. Chunks carry their own format, so the converter downstream follows the
-    /// change. Only when no input is left, or the device keeps flapping, does the dictation
-    /// end, with what was captured so far.
+    /// sample rate — the moment their mic opens or closes, which posts this notification. The
+    /// tap goes back on only once the input's format has held still for
+    /// `CaptureConfigurationPolicy.settle`: sooner, it read a rate mid-switch and its own
+    /// restart set off the next switch (FLU-153). Chunks carry their own format, so the
+    /// converter downstream follows the change. Only when no input is left, or restarts keep
+    /// getting no audio, does the dictation end, with what was captured so far.
     private func recover(_ sink: TapSink) {
         guard self.sink === sink else { return } // stopped meanwhile
         // Bus 0 must be free before `install` taps it again. The change has usually stopped
         // the engine already, and a second stop does no harm.
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        guard recovery.restart(heard: sink.heard.exchange(false, ordering: .relaxed)) else {
+            return lose(sink, RecoveryFailure.flapping)
+        }
+        resumeOnceSettled(sink)
+    }
 
-        recoveries += 1
+    /// Reads the input until its format has held still, then taps it with that format.
+    private func resumeOnceSettled(_ sink: TapSink) {
+        guard self.sink === sink else { return }
+        let current = CaptureConfigurationPolicy.Format(engine.inputNode.inputFormat(forBus: 0))
+        if let delay = recovery.wait(current, at: ProcessInfo.processInfo.systemUptime) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.resumeOnceSettled(sink) }
+            return
+        }
+        recovering = false
         do {
-            guard recoveries <= Self.maximumRecoveries else {
-                throw RecoveryFailure.flapping
-            }
             try install(sink)
             Log.audio.info("capture resumed after an audio configuration change")
+        } catch CaptureError.noInputDevice {
+            lose(sink, CaptureError.noInputDevice)
         } catch {
-            self.sink = nil
-            Log.audio.error("capture lost: \(error.localizedDescription)")
-            Diagnostics.error("audio.capture.lost", error)
-            sink.onInterrupted(
-                (error as? RecoveryFailure) == .flapping
-                    ? "Le micro changeait sans cesse : l'enregistrement s'est arrêté."
-                    : error.localizedDescription
-            )
+            // The engine refused a format that moved again while it started: one more silent restart.
+            Log.audio.info("capture restart refused — waiting for the input to settle again")
+            needsRebuild = true
+            recovering = true
+            recovery.changed(at: ProcessInfo.processInfo.systemUptime)
+            guard recovery.restart(heard: false) else { return lose(sink, error) }
+            resumeOnceSettled(sink)
         }
+    }
+
+    private func lose(_ sink: TapSink, _ error: any Error) {
+        self.sink = nil
+        recovering = false
+        Log.audio.error("capture lost: \(error.localizedDescription)")
+        Diagnostics.error("audio.capture.lost", error)
+        sink.onInterrupted(
+            (error as? RecoveryFailure) == .flapping
+                ? "Le micro changeait sans cesse : l'enregistrement s'est arrêté."
+                : error.localizedDescription
+        )
     }
 
     private enum RecoveryFailure: Error { case flapping }
@@ -205,6 +243,7 @@ final class AudioCapture: @unchecked Sendable {
             // to know which audio came before the key went up.
             let time = when.isHostTimeValid ? AVAudioTime.seconds(forHostTime: when.hostTime) : nil
             sink.onBuffer(AudioChunk(buffer: chunk, captureTime: time))
+            sink.heard.store(true, ordering: .relaxed)
         }
     }
 
@@ -249,6 +288,8 @@ private final class TapSink: Sendable {
     let onBuffer: @Sendable (AudioChunk) -> Void
     let onLevel: @Sendable (Float, TimeInterval) -> Void
     let onInterrupted: @Sendable (String) -> Void
+    /// A buffer arrived since the last recovery: set on the audio thread, taken by `recover`.
+    let heard = Atomic(false)
 
     init(
         onBuffer: @escaping @Sendable (AudioChunk) -> Void,

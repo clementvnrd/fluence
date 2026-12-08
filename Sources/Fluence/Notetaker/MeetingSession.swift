@@ -20,8 +20,17 @@ final class MeetingSession {
     /// FLU-152: the loudest mic sample since the ticker last looked, and what it means.
     private let micPeak = InputLevelBox()
     private var silentMic = SilentMicWatch()
-    /// The microphone the mic capture was given, to follow a new choice in Réglages.
-    private var micUID: String
+    /// The microphone choice last read from Réglages, to follow a new one.
+    private var micChoice: String
+    /// The device the mic records from and why (FLU-153), for the panel's mic row.
+    private(set) var micRoute = MicrophoneRouting.Route(uid: nil, reason: .none)
+    /// On « Automatique », the call app may open its mic after the recording starts: its
+    /// device is looked for again during these first seconds.
+    private static let callAppSearch: TimeInterval = 10
+    /// The device `silentMic` is watching; another one has to be heard again (FLU-153).
+    private var watchedDevice: UInt32 = 0
+    /// The mic cannot start: only the call is recorded until it comes back (FLU-153).
+    private(set) var isMicLost = false
     /// Meeting time the app was last seen on the mic (call-ended rule).
     var appLastOnMic: TimeInterval = 0
     /// Remote display names read from the meeting window so far, cleaned, and whether its
@@ -80,7 +89,7 @@ final class MeetingSession {
         meetingID = meeting.id
         self.app = app
         // With no meeting app, « something plays » means any app: see `TapWatchdog`.
-        watchdog = TapWatchdog(global: app == nil)
+        watchdog = TapWatchdog(global: app == nil, heardOnThisMac: AppPaths.defaults.bool(forKey: SystemAudioTap.heardSoundKey))
         self.appPID = appPID
         self.userNames = userNames
         key = try MeetingStore.shared.meetingKey(for: meeting.id, create: true)
@@ -95,7 +104,7 @@ final class MeetingSession {
         self.systemContinuation = systemContinuation
 
         startHost = MeetingAudioFormat.now
-        micUID = Settings.shared.selectedMicrophoneUID
+        micChoice = Settings.shared.selectedMicrophoneUID
 
         // The system side first: whether it exists decides the mic's echo stage.
         let dropped = DroppedBlocks()
@@ -132,8 +141,9 @@ final class MeetingSession {
             hasSystemChannel: self.tap != nil, corrector: corrector, callbacks: callbacks
         )
 
-        // The level is measured here rather than in the capture callbacks: those run on the
-        // real-time audio thread, where a lock has no place.
+        // The level is measured here rather than in the capture callbacks: the tap's runs on the
+        // real-time audio thread, where a lock has no place. The mic's peak is the exception,
+        // taken where it arrives (FLU-153): a stalled consumer is not a silent mic.
         let micPipeline = micPipeline
         let levels = inputLevel
         let micLevel = micLevel
@@ -143,7 +153,6 @@ final class MeetingSession {
                 let level = AudioLevel.level(audio.samples)
                 levels.record(level)
                 micLevel.record(level)
-                micPeak.record(audio.samples.lazy.map(abs).max() ?? 0)
                 await micPipeline.consume(audio)
             }
         })
@@ -158,9 +167,20 @@ final class MeetingSession {
 
         do {
             try mic.start(
-                deviceUID: micUID,
-                onAudio: { dropped.note(micContinuation.yield($0)) },
-                onFailure: { _ in Task { @MainActor in onFailure(.captureFailed) } }
+                deviceUID: routeMicrophone(),
+                onAudio: { audio in
+                    // AVAudioEngine's tap thread, not the real-time one.
+                    micPeak.record(audio.samples.lazy.map(abs).max() ?? 0)
+                    dropped.note(micContinuation.yield(audio))
+                },
+                onLost: { [weak self] lost in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        // With no call side either, nothing is left to record.
+                        if lost, !self.hasSystemAudio { onFailure(.captureFailed) }
+                        self.isMicLost = lost
+                    }
+                }
             )
         } catch {
             self.tap?.stop()
@@ -224,7 +244,10 @@ final class MeetingSession {
             at: elapsed,
             secondsSinceSignal: status.secondsSinceSignal,
             everHadSignal: status.everHadSignal,
-            sourcePlaying: tap.isSourcePlaying()
+            sourcePlaying: tap.isSourcePlaying(),
+            routeChanged: tap.takeRouteChange(),
+            secondsSinceCallback: tap.secondsSinceCallback(),
+            canWiden: tap.scope != .global
         ) {
         case .wait:
             return .quiet
@@ -232,24 +255,58 @@ final class MeetingSession {
             Log.audio.info("system tap carries sound again")
             return .recovered
         case .rebuild(let notice):
-            rebuildTap()
+            rebuildTap(from: tap.scope)
             return notice.map(WatchdogReport.warn) ?? .quiet
+        case .widen:
+            // No audio reaches this tap at all: the same tap again would not hear more.
+            Log.audio.info("system tap got no audio from \(tap.scope.rawValue, privacy: .public), widening")
+            rebuildTap(from: tap.scope.wider)
+            return .quiet
         }
     }
 
-    /// Called once a second: true while the mic has carried only near-silence for a while
-    /// (FLU-152: a muted input, a closed MacBook's built-in mic).
+    /// Called once a second: true while the mic is dead (FLU-152: a muted input, a closed
+    /// MacBook's built-in mic; FLU-153: not a quiet headset).
     func isMicSilent() -> Bool {
+        let device = mic.openedDevice.load(ordering: .relaxed)
+        if device != watchedDevice {
+            watchedDevice = device
+            silentMic.deviceOpened(at: elapsed)
+        }
         silentMic.update(peak: micPeak.take(), at: elapsed)
         return silentMic.isSilent
     }
 
     /// Called once a second: a microphone chosen in Réglages during the meeting is used from now on.
     func followMicrophoneChoice() {
-        let uid = Settings.shared.selectedMicrophoneUID
-        guard uid != micUID else { return }
-        micUID = uid
-        mic.use(deviceUID: uid)
+        let choice = Settings.shared.selectedMicrophoneUID
+        guard choice != micChoice || (isAutomatic(choice) && elapsed < Self.callAppSearch) else { return }
+        micChoice = choice
+        let previous = micRoute
+        let uid = routeMicrophone()
+        if micRoute != previous { mic.use(deviceUID: uid) }
+    }
+
+    private func isAutomatic(_ choice: String) -> Bool {
+        MicrophoneAvailability.state(selectedUID: choice, availableUIDs: []) == .system
+    }
+
+    /// Sets `micRoute` for `micChoice` and returns what the mic capture is given. A choice
+    /// made by name goes as is: unplugged, the capture takes the system input and comes back
+    /// to it on its next rebuild (FLU-152).
+    private func routeMicrophone() -> String? {
+        let devices = AudioDevices.availableInputDevices()
+        let automatic = isAutomatic(micChoice)
+        let callApp = automatic ? app.map { app in CoreAudioObjects.inputDeviceUIDs(ofProcesses: app.matches) } ?? [] : []
+        let route = MicrophoneRouting.meeting(
+            selectedUID: micChoice,
+            inputs: devices.map(\.routingInput),
+            systemDefaultUID: devices.first(where: \.isDefault)?.id,
+            callAppUIDs: callApp
+        )
+        if route != micRoute { Log.audio.info("meeting mic: \(route.reason.rawValue, privacy: .public)") }
+        micRoute = route
+        return automatic ? AudioDevices.captureUID(route, devices: devices) : micChoice
     }
 
     /// Audio blocks dropped since the last call (never their content).
@@ -257,9 +314,9 @@ final class MeetingSession {
         dropped.take()
     }
 
-    private func rebuildTap() {
+    private func rebuildTap(from scope: SystemAudioTap.Scope) {
         tap?.stop()
-        let replacement = SystemAudioTap(app: app)
+        let replacement = SystemAudioTap(app: app, from: scope)
         let continuation = systemContinuation
         let dropped = dropped
         do {

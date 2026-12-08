@@ -300,8 +300,8 @@ private struct RecordingPill: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(SilentMicWatch.notice)
-                .accessibilityLabel(SilentMicWatch.notice)
+                .help(SilentMicWatch.notice(device: controller.silentMicName))
+                .accessibilityLabel(SilentMicWatch.notice(device: controller.silentMicName))
             }
             Rectangle().fill(DS.Color.seam).frame(width: 1, height: 18)
             Button { controller.isPanelExpanded = true } label: {
@@ -372,7 +372,7 @@ private struct RecordingPanelExpanded: View {
                 if let title = controller.meeting?.title, !title.isEmpty {
                     Text(title).font(DS.Font.title).foregroundStyle(DS.Color.ink).lineLimit(2)
                 }
-                MeetingMicrophoneRow(level: controller.micLevel, isSilent: controller.isMicSilent)
+                MeetingMicrophoneRow(level: controller.micLevel, isSilent: controller.isMicSilent, recordingUID: controller.micUID)
                 HStack(spacing: 8) {
                     Toggle(isOn: $controller.keepAudio) {
                         Text("Garder l'audio").font(DS.Font.label).foregroundStyle(DS.Color.ink)

@@ -1,6 +1,7 @@
 import AppKit
 import CoreAudio
 import FluenceCore
+import FluenceMeetingCore
 import Foundation
 
 /// FLU-119/121: silences the music while a dictation records and brings it back afterwards.
@@ -16,19 +17,33 @@ final class MediaPause {
     /// Scripted players seen during this dictation: macOS's Automation prompt for them waits
     /// until it is over, never over the field being dictated into (audit 3 A7-7).
     private var consentToAsk: Set<String> = []
+    /// The output as the dictation found it, read before the microphone opens: Play waits
+    /// for a Bluetooth headset to be back at this rate (FLU-153).
+    private var outputBefore: MediaPausePolicy.Output?
+    /// A Play is waiting for the headset: its rate now is no music rate to remember.
+    private var resuming = false
+    private static let callApps = (MeetingApps.native + MeetingApps.browsers).flatMap(\.bundlePrefixes)
 
+    /// The players are being looked up and paused: a Bluetooth microphone waits for it.
+    private(set) var isPausing = false
+
+    /// Key-down, before the microphone opens.
     func dictationBegan() {
         // A hold from the dictation just before carries over to this one.
         guard state.began(), Settings.shared.pauseMediaWhileDictating else { return }
+        if !resuming { outputBefore = Self.output() }
         let own = Bundle.main.bundleIdentifier ?? ""
         let meeting = MeetingController.shared.isRecording
         // Never ask for System Audio Recording mid-dictation: mute only once a meeting tap asked it.
         let canMute = AppPaths.defaults.bool(forKey: MeetingPreparation.systemAudioAskedKey)
+        isPausing = true
         Task {
+            defer { isPausing = false }
             let processes = await Self.processes()
             let players = MediaPausePolicy.playersToPause(
                 processes.map { MediaPausePolicy.AudioProcess(bundleID: $0.bundleID, isOutput: $0.isRunningOutput, isInput: $0.isRunningInput) },
                 ownBundleID: own,
+                callApps: Self.callApps,
                 meetingRecording: meeting,
                 enabled: true
             )
@@ -43,7 +58,7 @@ final class MediaPause {
             Log.audio.info("media paused · \(scripted.sorted().joined(separator: ", "), privacy: .public) · muted \(tap == nil ? 0 : split.mute.count, privacy: .public): \(split.mute.sorted().joined(separator: ", "), privacy: .public)")
             let hold = MediaPausePolicy.Hold(scripted: scripted, taps: tap.map { [$0] } ?? [])
             // The dictation ended while this ran: undo at once.
-            if let release = state.took(hold, meetingRecording: MeetingController.shared.isRecording) { Self.release(release) }
+            if let release = state.took(hold, meetingRecording: MeetingController.shared.isRecording) { self.release(release) }
         }
     }
 
@@ -53,17 +68,37 @@ final class MediaPause {
             consentToAsk = []
         }
         guard let release = state.ended(meetingRecording: MeetingController.shared.isRecording) else { return }
-        Self.release(release)
+        self.release(release)
     }
 
     // MARK: - System
 
-    private static func release(_ hold: MediaPausePolicy.Hold) {
+    /// Once a Bluetooth headset is back in its music profile (`MediaPausePolicy.mayResume`):
+    /// sooner, the music came back muffled and quieter, then jumped (FLU-153).
+    private func release(_ hold: MediaPausePolicy.Hold) {
+        resuming = true
+        let before = outputBefore
         Task {
-            await unmute(hold.taps)
+            let started = ProcessInfo.processInfo.systemUptime
+            while !MediaPausePolicy.mayResume(before: before, now: Self.output(), waited: ProcessInfo.processInfo.systemUptime - started) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            resuming = false
+            let waited = Int(((ProcessInfo.processInfo.systemUptime - started) * 1_000).rounded())
+            // A dictation began meanwhile: the hold carries over to it.
+            guard let hold = state.took(hold, meetingRecording: MeetingController.shared.isRecording) else { return }
+            await Self.unmute(hold.taps)
             let played = await PlayerScript.run(.play, hold.scripted)
-            Log.audio.info("media resumed · \(played.count, privacy: .public)/\(hold.scripted.count, privacy: .public) scripted, \(hold.taps.count, privacy: .public) tap(s) removed")
+            Log.audio.info("media resumed after \(waited, privacy: .public) ms · \(played.count, privacy: .public)/\(hold.scripted.count, privacy: .public) scripted, \(hold.taps.count, privacy: .public) tap(s) removed")
         }
+    }
+
+    /// The default output and its nominal rate: property reads, nothing opened.
+    private static func output() -> MediaPausePolicy.Output? {
+        guard let device = CoreAudioObjects.defaultOutputDevice,
+              let rate = CoreAudioObjects.value(device, kAudioDevicePropertyNominalSampleRate, initial: Float64(0))
+        else { return nil }
+        return .init(device: device, rate: rate)
     }
 
     /// Whether a running Spotify or Music refused Fluence in Réglages Système › Automatisation,

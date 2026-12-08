@@ -19,7 +19,11 @@ import Foundation
 ///   Bluetooth headphones switching profile or disconnecting mid-call.
 /// - **Silence.** Permission denied is not an error: the tap delivers zeros. The
 ///   controller's watchdog compares `secondsSinceSignal` with whether the app is actually
-///   playing, and rebuilds the tap or tells the user.
+///   playing, and rebuilds the tap or tells the user. A tap whose IOProc never runs while
+///   the app plays gets no audio at all (a Safari call, 2026-12-08): it is rebuilt one
+///   scope wider (`init(app:from:)`).
+/// - **Route.** A new default output, aggregate rate or tap format is flagged
+///   (`takeRouteChange()`); the watchdog rebuilds the tap once the route has settled.
 final class SystemAudioTap: @unchecked Sendable {
     enum Failure: LocalizedError {
         case tap(OSStatus)
@@ -40,7 +44,14 @@ final class SystemAudioTap: @unchecked Sendable {
     /// What was actually tapped, for the log and the UI.
     enum Scope: String {
         case bundleIDs, processes, global
+
+        var wider: Scope { self == .bundleIDs ? .processes : .global }
     }
+
+    /// The UID prefix of the aggregate devices Fluence creates (the detector skips them).
+    static let aggregateUIDPrefix = "io.github.clementvnrd.fluence.meeting."
+    /// Set once a tap carried sound on this Mac: System Audio Recording is then granted.
+    static let heardSoundKey = "systemAudioTap.heardSound"
 
     private let app: MeetingApp?
     private let queue = DispatchQueue(label: "fluence.meeting.tap", qos: .userInitiated)
@@ -48,14 +59,20 @@ final class SystemAudioTap: @unchecked Sendable {
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
     private(set) var scope: Scope = .global
+    /// The narrowest scope to try.
+    private let firstScope: Scope
+    private var listeners: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
 
     private let lock = NSLock()
     private var startedAt: UInt64 = 0
     private var lastSignal: UInt64 = 0
     private var hasEverHadSignal = false
+    private var lastCallback: UInt64 = 0
+    private var routeChanged = false
 
-    init(app: MeetingApp?) {
+    init(app: MeetingApp?, from firstScope: Scope = .bundleIDs) {
         self.app = app
+        self.firstScope = firstScope
     }
 
     /// The bundle IDs of the processes that make up the app right now.
@@ -83,14 +100,32 @@ final class SystemAudioTap: @unchecked Sendable {
         return (MeetingAudioFormat.seconds(from: reference, to: MeetingAudioFormat.now), hasEverHadSignal)
     }
 
+    /// Seconds since the IOProc last ran (since start when it never did).
+    func secondsSinceCallback() -> TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        let reference = lastCallback > 0 ? lastCallback : startedAt
+        guard reference > 0 else { return 0 }
+        return MeetingAudioFormat.seconds(from: reference, to: MeetingAudioFormat.now)
+    }
+
+    /// Whether the default output, the aggregate's rate or the tap's format changed since the last call.
+    func takeRouteChange() -> Bool {
+        lock.lock()
+        defer { routeChanged = false; lock.unlock() }
+        return routeChanged
+    }
+
     // MARK: - Lifecycle
 
     func start(onAudio: @escaping @Sendable (CapturedAudio) -> Void) throws {
         try createTap()
         let format: AVAudioFormat
         do {
-            format = try tapFormat()
             try createAggregate()
+            // The IOProc gets the aggregate's input stream, on the aggregate's clock; the tap's
+            // own format can name another rate (Bluetooth), which would garble the call.
+            format = try aggregateFormat() ?? tapFormat()
             try startIO(format: format, onAudio: onAudio)
         } catch {
             stop()
@@ -100,16 +135,28 @@ final class SystemAudioTap: @unchecked Sendable {
         startedAt = MeetingAudioFormat.now
         lastSignal = 0
         hasEverHadSignal = false
+        lastCallback = 0
+        routeChanged = false
         lock.unlock()
+        listen()
         // macOS has now asked for System Audio Recording, if it ever will (FLU-45).
         AppPaths.defaults.set(true, forKey: MeetingPreparation.systemAudioAskedKey)
-        // The buffers are read at the tap's rate while the aggregate runs on its own clock;
-        // log both so a mismatch (garbled remote audio) shows on the first real meeting.
+        // Both rates, so a mismatch (garbled remote audio) shows in the log.
         let deviceRate = CoreAudioObjects.value(aggregateID, kAudioDevicePropertyNominalSampleRate, initial: Float64(0)) ?? 0
-        Log.audio.info("system tap started (\(self.scope.rawValue, privacy: .public)) — tap \(format.sampleRate)Hz × \(format.channelCount), device \(deviceRate)Hz")
+        Log.audio.info("system tap started (\(self.scope.rawValue, privacy: .public)) — read at \(format.sampleRate)Hz × \(format.channelCount), device \(deviceRate)Hz")
     }
 
     func stop() {
+        // Our listeners go before the objects they listen on.
+        for (object, address, block) in listeners {
+            var address = address
+            AudioObjectRemovePropertyListenerBlock(object, &address, queue, block)
+        }
+        listeners = []
+        lock.lock()
+        let heard = hasEverHadSignal
+        lock.unlock()
+        if heard { AppPaths.defaults.set(true, forKey: Self.heardSoundKey) }
         if aggregateID != kAudioObjectUnknown {
             if let procID {
                 AudioDeviceStop(aggregateID, procID)
@@ -131,18 +178,20 @@ final class SystemAudioTap: @unchecked Sendable {
         let own = CoreAudioObjects.ownProcessObject
         var attempts: [(Scope, CATapDescription)] = []
 
-        if let app {
+        if let app, firstScope != .global {
             let processes = Self.processes(of: app)
-            var bundleIDs = Set(processes.map(\.bundleID).filter { !$0.isEmpty })
-            bundleIDs.insert(app.mainBundleID)
+            if firstScope == .bundleIDs {
+                var bundleIDs = Set(processes.map(\.bundleID).filter { !$0.isEmpty })
+                bundleIDs.insert(app.mainBundleID)
 
-            let byBundle = CATapDescription()
-            byBundle.bundleIDs = Array(bundleIDs).sorted()
-            byBundle.isProcessRestoreEnabled = true
-            byBundle.isMono = true
-            byBundle.isMixdown = true
-            byBundle.isExclusive = false
-            attempts.append((.bundleIDs, byBundle))
+                let byBundle = CATapDescription()
+                byBundle.bundleIDs = Array(bundleIDs).sorted()
+                byBundle.isProcessRestoreEnabled = true
+                byBundle.isMono = true
+                byBundle.isMixdown = true
+                byBundle.isExclusive = false
+                attempts.append((.bundleIDs, byBundle))
+            }
 
             let objects = processes.map(\.objectID)
             if !objects.isEmpty {
@@ -178,6 +227,54 @@ final class SystemAudioTap: @unchecked Sendable {
         return format
     }
 
+    /// The format of the aggregate's input stream (the tap's, after the sub-devices'), which is
+    /// what the IOProc gets.
+    private func aggregateFormat() -> AVAudioFormat? {
+        let streams = CoreAudioObjects.array(aggregateID, kAudioDevicePropertyStreams, scope: kAudioDevicePropertyScopeInput,
+                                             of: AudioObjectID.self, zero: 0)
+        guard let stream = streams.last,
+              var description = CoreAudioObjects.value(stream, kAudioStreamPropertyVirtualFormat, initial: AudioStreamBasicDescription()),
+              description.mSampleRate > 0
+        else { return nil }
+        return AVAudioFormat(streamDescription: &description)
+    }
+
+    /// A new default output, a rate change on the aggregate or a new tap format flag the tap
+    /// for a rebuild; the watchdog waits for the route to settle before doing it. Only a real
+    /// change counts: the HAL also posts these when nothing moved (FLU-62), and a rebuild on
+    /// those would loop.
+    private func listen() {
+        let (aggregate, tap) = (aggregateID, tapID)
+        let baseline = Self.route(aggregate: aggregate, tap: tap)
+        let mark: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self, Self.route(aggregate: aggregate, tap: tap) != baseline else { return }
+            self.lock.lock()
+            self.routeChanged = true
+            self.lock.unlock()
+            Log.audio.info("system tap route changed")
+        }
+        let targets: [(AudioObjectID, AudioObjectPropertySelector)] = [
+            (AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice),
+            (aggregateID, kAudioDevicePropertyNominalSampleRate),
+            (tapID, kAudioTapPropertyFormat),
+        ]
+        for (object, selector) in targets {
+            var address = CoreAudioObjects.address(selector)
+            if AudioObjectAddPropertyListenerBlock(object, &address, queue, mark) == noErr {
+                listeners.append((object, address, mark))
+            }
+        }
+    }
+
+    /// Default output, aggregate rate and tap rate: what a rebuild would pick up anew.
+    private static func route(aggregate: AudioObjectID, tap: AudioObjectID) -> [Float64] {
+        [
+            Float64(CoreAudioObjects.defaultOutputDevice ?? 0),
+            CoreAudioObjects.value(aggregate, kAudioDevicePropertyNominalSampleRate, initial: Float64(0)) ?? 0,
+            CoreAudioObjects.value(tap, kAudioTapPropertyFormat, initial: AudioStreamBasicDescription())?.mSampleRate ?? 0,
+        ]
+    }
+
     private func createAggregate() throws {
         guard let tapUID = CoreAudioObjects.string(tapID, kAudioTapPropertyUID) else { throw Failure.format }
         let host = CoreAudioObjects.builtInOutputDevice ?? CoreAudioObjects.defaultOutputDevice
@@ -185,7 +282,7 @@ final class SystemAudioTap: @unchecked Sendable {
 
         var description: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Fluence meeting capture",
-            kAudioAggregateDeviceUIDKey: "io.github.clementvnrd.fluence.meeting." + UUID().uuidString,
+            kAudioAggregateDeviceUIDKey: Self.aggregateUIDPrefix + UUID().uuidString,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
             kAudioAggregateDeviceTapAutoStartKey: true,
@@ -210,6 +307,7 @@ final class SystemAudioTap: @unchecked Sendable {
 
         var procID: AudioDeviceIOProcID?
         var status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, queue) { _, inputData, inputTime, _, _ in
+            signal.noteCallback()
             guard let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: inputData, deallocator: nil),
                   buffer.frameLength > 0
             else { return }
@@ -230,6 +328,12 @@ final class SystemAudioTap: @unchecked Sendable {
         guard status == noErr else { throw Failure.ioProc(status) }
     }
 
+    fileprivate func noteCallback() {
+        lock.lock()
+        lastCallback = MeetingAudioFormat.now
+        lock.unlock()
+    }
+
     fileprivate func noteSignal(at hostTime: UInt64) {
         lock.lock()
         lastSignal = hostTime
@@ -241,6 +345,8 @@ final class SystemAudioTap: @unchecked Sendable {
     private final class SignalMeter: @unchecked Sendable {
         weak var owner: SystemAudioTap?
         init(owner: SystemAudioTap) { self.owner = owner }
+
+        func noteCallback() { owner?.noteCallback() }
 
         func observe(_ samples: [Float], at hostTime: UInt64) {
             var peak: Float = 0

@@ -247,7 +247,7 @@ struct DictationSettingsSection: View {
     }
 
     private var microphoneName: String {
-        if isDefaultMicrophone { return "Système (par défaut)" }
+        if isDefaultMicrophone { return "Automatique" }
         return devices.first { $0.id == settings.selectedMicrophoneUID }?.name ?? "Microphone externe"
     }
 

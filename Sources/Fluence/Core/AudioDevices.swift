@@ -2,6 +2,7 @@ import AVFoundation
 import CoreAudio
 import FluenceCore
 import Foundation
+import IOKit
 import OSLog
 
 /// Representation of an audio input device detected by macOS CoreAudio.
@@ -303,6 +304,44 @@ extension AudioDevices {
         }
         let hardware = input.inputFormat(forBus: 0)
         return hardware.sampleRate > 0 && hardware.channelCount > 0 ? hardware : input.outputFormat(forBus: 0)
+    }
+}
+
+// MARK: - Which microphone records (FLU-153)
+
+extension AudioDevices {
+    /// The device dictation records from: the one chosen by name while plugged in, else
+    /// `MicrophoneRouting.dictation` (a headset playing music is not forced into a call).
+    static func dictationRoute(_ selectedUID: String, devices: [AudioInputDevice]) -> MicrophoneRouting.Route {
+        MicrophoneRouting.dictation(
+            selectedUID: selectedUID,
+            inputs: devices.map(\.routingInput),
+            systemDefaultUID: devices.first(where: \.isDefault)?.id,
+            lidClosed: isLidClosed
+        )
+    }
+
+    /// What `select` is given for a route: nil for the system input, which the engine then
+    /// follows by itself, else the device's UID.
+    static func captureUID(_ route: MicrophoneRouting.Route, devices: [AudioInputDevice]) -> String? {
+        route.uid == devices.first(where: \.isDefault)?.id ? nil : route.uid
+    }
+
+    /// A MacBook's lid is closed (external display): its own microphone is muted then.
+    /// False on a Mac without a lid.
+    static var isLidClosed: Bool {
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        defer { IOObjectRelease(root) }
+        return IORegistryEntryCreateCFProperty(root, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Bool ?? false
+    }
+}
+
+extension AudioInputDevice {
+    /// Fluence's own meeting mic counts as « in use » too: a headset it holds is in its call
+    /// profile already, so dictating into it degrades nothing more.
+    var routingInput: MicrophoneRouting.Input {
+        .init(uid: id, transport: transportType, inUseElsewhere: CoreAudioObjects.isRunningSomewhere(deviceID))
     }
 }
 

@@ -7,8 +7,49 @@ struct MediaPausePolicyTests {
     typealias P = MediaPausePolicy.AudioProcess
     let own = "io.github.clementvnrd.fluence"
 
+    /// A few of `MeetingApps`' bundle prefixes, which the app passes whole.
+    let callApps = ["us.zoom", "com.apple.FaceTime", "com.apple.avconferenced", "com.google.Chrome", "com.apple.WebKit"]
+
     func pause(_ processes: [P], meeting: Bool = false, enabled: Bool = true) -> Set<String> {
-        MediaPausePolicy.playersToPause(processes, ownBundleID: own, meetingRecording: meeting, enabled: enabled)
+        MediaPausePolicy.playersToPause(processes, ownBundleID: own, callApps: callApps, meetingRecording: meeting, enabled: enabled)
+    }
+
+    // FLU-153: Spotifast keeps an input open all the time, which used to switch the pause off for good.
+
+    @Test func anAppRecordingThatIsNoCallAppDoesNotStopThePause() {
+        let spotify = P("com.spotify.client", output: true)
+        #expect(pause([spotify, P("rocks.spotifast.Spotifast", output: true, input: true)]) == ["com.spotify.client", "rocks.spotifast.Spotifast"])
+        #expect(pause([spotify, P("com.example.recorder", input: true)]) == ["com.spotify.client"])
+        // A call app or a browser holding the microphone is still a call.
+        #expect(pause([spotify, P("com.apple.avconferenced", input: true)]).isEmpty)
+        #expect(pause([spotify, P("com.apple.WebKit.GPU", input: true)]).isEmpty)
+    }
+
+    @Test func spotifastAndEveryBrowserArePlayers() {
+        for id in ["rocks.spotifast.Spotifast", "company.thebrowser.dia.helper", "ai.perplexity.comet.helper",
+                   "org.mozilla.plugincontainer", "net.imput.helium.helper", "company.thebrowser.Browser.helper"] {
+            #expect(pause([P(id, output: true)]) == [id])
+        }
+        // No AppleScript in Spotifast: muted like a browser.
+        #expect(MediaPausePolicy.split(["rocks.spotifast.Spotifast"], canMute: true).mute == ["rocks.spotifast.Spotifast"])
+    }
+
+    // FLU-153: Play sent while the headset was still in its call profile brought the music back
+    // muffled and quieter, then louder half a second later.
+
+    typealias Output = MediaPausePolicy.Output
+
+    @Test func playWaitsForTheHeadsetsMusicRate() {
+        let music = Output(device: 7, rate: 48_000)
+        #expect(!MediaPausePolicy.mayResume(before: music, now: Output(device: 7, rate: 24_000), waited: 0.5))
+        #expect(MediaPausePolicy.mayResume(before: music, now: music, waited: 0.5))
+        // It never came back, or the output changed: no music held back for good.
+        #expect(MediaPausePolicy.mayResume(before: music, now: Output(device: 7, rate: 24_000), waited: MediaPausePolicy.resumeTimeout))
+        #expect(MediaPausePolicy.mayResume(before: music, now: Output(device: 9, rate: 24_000), waited: 0.5))
+        #expect(MediaPausePolicy.mayResume(before: nil, now: Output(device: 7, rate: 24_000), waited: 0))
+        // Already in its call profile before the dictation (another app has its mic): nothing to wait for.
+        let call = Output(device: 7, rate: 24_000)
+        #expect(MediaPausePolicy.mayResume(before: call, now: call, waited: 0))
     }
 
     @Test func aPlayingPlayerIsPaused() {

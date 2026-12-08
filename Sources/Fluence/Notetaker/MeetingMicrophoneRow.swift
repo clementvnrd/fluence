@@ -9,13 +9,15 @@ struct MeetingMicrophoneRow: View {
     /// the user clicks *Enregistrer*, so there is no level to show.
     var level: Float?
     var isSilent = false
+    /// The device a running meeting records from (FLU-153), which may differ from dictation's.
+    var recordingUID: String?
 
     @State private var devices: [AudioInputDevice] = []
     private var settings: Settings { .shared }
 
-    /// The device that records: the chosen one, or the system input standing in for it.
+    /// The device that records: the meeting's while it runs, else dictation's.
     private var device: AudioInputDevice? {
-        MicrophoneName.inUse(devices, selectedUID: settings.selectedMicrophoneUID)
+        devices.first { $0.id == recordingUID } ?? MicrophoneName.inUse(devices, selectedUID: settings.selectedMicrophoneUID)
     }
 
     private var name: String { device?.name ?? "Micro système" }

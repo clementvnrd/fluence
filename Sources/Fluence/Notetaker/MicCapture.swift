@@ -1,6 +1,7 @@
 import AVFoundation
 import FluenceCore
 import Foundation
+import Synchronization
 
 /// The microphone side of a meeting: "me".
 ///
@@ -15,7 +16,8 @@ import Foundation
 ///   `AVAudioEngineConfigurationChange`; the engine is rebuilt on the chosen device again,
 ///   or the system input. The gap is filled with silence downstream by the timeline aligner.
 /// - A 0 Hz input format (no device, or the mic permission denied) is never installed —
-///   AVAudioEngine would crash on it — and the rebuild is retried.
+///   AVAudioEngine would crash on it — and the rebuild is retried, with `MicRecovery`'s waits
+///   (FLU-153); after a few failures the mic is reported lost, and still retried.
 final class MicCapture: @unchecked Sendable {
     enum Failure: LocalizedError {
         case noInput
@@ -33,9 +35,10 @@ final class MicCapture: @unchecked Sendable {
     private var engine: AVAudioEngine?
     private var observer: NSObjectProtocol?
     private var onAudio: (@Sendable (CapturedAudio) -> Void)?
-    private var onFailure: (@Sendable (Error) -> Void)?
+    /// True when the mic is lost, false when it is back (FLU-153).
+    private var onLost: (@Sendable (Bool) -> Void)?
     private var isRunning = false
-    private var restartAttempts = 0
+    private var recovery = MicRecovery()
     /// Bumped by every restart and stop; a delayed rebuild from an older one does nothing.
     /// Bluetooth headsets post the configuration change twice in a row, and two rebuilds
     /// would leave a second engine running with its tap (FLU-15).
@@ -45,18 +48,21 @@ final class MicCapture: @unchecked Sendable {
     /// What the tap was installed with, to tell a harmless configuration change from a real one.
     private var installedFormat: CaptureConfigurationPolicy.Format?
 
+    /// The device the engine last started on (0 before), for the silent-mic watch.
+    let openedDevice = Atomic<UInt32>(0)
+
     /// Starts capturing. `onAudio` is called on the audio thread.
     func start(
         deviceUID: String?,
         onAudio: @escaping @Sendable (CapturedAudio) -> Void,
-        onFailure: @escaping @Sendable (Error) -> Void
+        onLost: @escaping @Sendable (Bool) -> Void
     ) throws {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { throw Failure.permissionDenied }
         try queue.sync {
             guard !isRunning else { return }
             self.deviceUID = deviceUID
             self.onAudio = onAudio
-            self.onFailure = onFailure
+            self.onLost = onLost
             try startEngine()
             isRunning = true
         }
@@ -78,7 +84,7 @@ final class MicCapture: @unchecked Sendable {
             generation += 1
             tearDown()
             onAudio = nil
-            onFailure = nil
+            onLost = nil
         }
     }
 
@@ -123,7 +129,12 @@ final class MicCapture: @unchecked Sendable {
             throw error
         }
         self.engine = engine
-        restartAttempts = 0
+        // shortcut: the chosen device, else the system input; an engine following the default
+        // input elsewhere would need its real device read here.
+        let uid = deviceUID.flatMap { $0 == MicrophoneAvailability.systemUID || $0.isEmpty ? nil : $0 }
+        openedDevice.store(uid.flatMap(AudioDevices.deviceID(for:)) ?? AudioDevices.defaultInputDeviceID() ?? 0, ordering: .relaxed)
+        if recovery.isLost { onLost?(false) }
+        recovery.started()
         Log.audio.info("meeting mic started — \(format.sampleRate)Hz × \(format.channelCount)")
     }
 
@@ -146,27 +157,29 @@ final class MicCapture: @unchecked Sendable {
         restart()
     }
 
-    /// After a route change: wait for the new device to settle, then rebuild. Retries for
-    /// about ten seconds before giving up (a USB mic unplugged with no fallback device).
+    /// After a route change: wait for the new device to settle, then rebuild, with longer
+    /// waits while it keeps changing. A mic that cannot start (a USB mic unplugged with no
+    /// fallback device) is reported lost after a few tries, and still retried.
     private func restart() {
         guard isRunning else { return }
         generation += 1
         let current = generation
         tearDown()
-        queue.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+        let delay = recovery.delay(at: ProcessInfo.processInfo.systemUptime)
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.isRunning, self.generation == current else { return }
             do {
                 try self.startEngine()
-                Log.audio.info("meeting mic rebuilt after a device change")
+                Log.audio.info("meeting mic rebuilt after a device change (waited \(delay, privacy: .public) s)")
             } catch {
-                self.restartAttempts += 1
-                if self.restartAttempts < 25 {
-                    self.restart()
-                } else {
-                    Log.audio.error("meeting mic could not restart: \(error.localizedDescription, privacy: .public)")
+                let wasLost = self.recovery.isLost
+                self.recovery.failed()
+                if self.recovery.isLost, !wasLost {
+                    Log.audio.error("meeting mic lost, still retrying: \(error.localizedDescription, privacy: .public)")
                     Diagnostics.error("meeting.mic.restart", error)
-                    self.onFailure?(error)
+                    self.onLost?(true)
                 }
+                self.restart()
             }
         }
     }

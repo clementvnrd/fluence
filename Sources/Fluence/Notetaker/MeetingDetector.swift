@@ -122,7 +122,11 @@ final class MeetingDetector {
 
     private func attachToInputDevices() {
         guard isRunning else { return }
-        inputDevices = CoreAudioObjects.allDevices.filter(CoreAudioObjects.hasInputStreams)
+        // Not our own tap aggregates: they come and go with each rebuild (area 2, F8).
+        inputDevices = CoreAudioObjects.allDevices.filter { device in
+            CoreAudioObjects.hasInputStreams(device)
+                && CoreAudioObjects.uid(device)?.hasPrefix(SystemAudioTap.aggregateUIDPrefix) != true
+        }
         var address = CoreAudioObjects.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             Task { @MainActor in self?.ensurePolling() }

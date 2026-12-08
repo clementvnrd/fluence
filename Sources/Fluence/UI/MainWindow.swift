@@ -216,24 +216,17 @@ extension SpeechEngineChoice {
     }
 }
 
-/// The selected microphone's name for the brand line: the device in use — « Micro système »
-/// when the chosen one is unplugged, since the system input stands in (FLU-37).
+/// The name of the microphone dictation records from, for the brand line (FLU-37, FLU-153).
 enum MicrophoneName {
     @MainActor
     static func current(_ uid: String) -> String {
-        guard uid != MicrophoneAvailability.systemUID, !uid.isEmpty else { return "Micro système" }
-        let devices = AudioDevices.availableInputDevices()
-        let state = MicrophoneAvailability.state(selectedUID: uid, availableUIDs: devices.map(\.id))
-        return MicrophoneAvailability.inUseName(state: state, presentName: devices.first { $0.id == uid }?.name)
+        inUse(AudioDevices.availableInputDevices(), selectedUID: uid)?.name ?? "Micro système"
     }
 
-    /// The device that records (FLU-152): the chosen one, or the system input standing in for it.
+    /// The device dictation records from (FLU-152, FLU-153): the chosen one, or the one
+    /// `MicrophoneRouting` picks.
     static func inUse(_ devices: [AudioInputDevice], selectedUID: String) -> AudioInputDevice? {
-        let uid = MicrophoneAvailability.inUseUID(
-            selectedUID: selectedUID,
-            availableUIDs: devices.map(\.id),
-            systemDefaultUID: devices.first(where: \.isDefault)?.id
-        )
+        let uid = AudioDevices.dictationRoute(selectedUID, devices: devices).uid
         return devices.first { $0.id == uid }
     }
 }

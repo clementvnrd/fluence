@@ -42,7 +42,7 @@ struct MicrophoneMenu: View {
     }
 }
 
-/// The items of every microphone menu (FLU-152): « Système (par défaut) », then the devices,
+/// The items of every microphone menu (FLU-152): « Automatique » (FLU-153), then the devices,
 /// a checkmark on the choice. Picking one sets the app's single microphone choice.
 struct MicrophoneChoices: View {
     let devices: [AudioInputDevice]
@@ -56,7 +56,7 @@ struct MicrophoneChoices: View {
         Button {
             settings.selectMicrophone(nil)
         } label: {
-            if isSystem { Label("Système (par défaut)", systemImage: "checkmark") } else { Text("Système (par défaut)") }
+            if isSystem { Label("Automatique", systemImage: "checkmark") } else { Text("Automatique") }
         }
         if !devices.isEmpty {
             Divider()
