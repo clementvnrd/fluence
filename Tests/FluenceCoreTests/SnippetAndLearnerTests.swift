@@ -198,6 +198,9 @@ struct EditLearnerTests {
             == [EditLearner.Proposal(heard: "nova tec", written: "Novatek")])
         #expect(EditLearner.proposals(inserted: "Lance claudecode ici.", edited: "Lance Claude Code ici.")
             == [EditLearner.Proposal(heard: "claudecode", written: "Claude Code")])
+        // A one-word dictation fixed outright still teaches the word.
+        #expect(EditLearner.proposals(inserted: "clod", edited: "Claude")
+            == [EditLearner.Proposal(heard: "clod", written: "Claude")])
         // One word swapped for an unrelated name: the user changed their mind, not a mishearing.
         #expect(EditLearner.proposals(inserted: "Je vais l'intégrer demain.", edited: "Je vais WhatsApp demain.").isEmpty)
     }

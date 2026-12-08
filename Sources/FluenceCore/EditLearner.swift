@@ -100,9 +100,10 @@ public enum EditLearner {
 
         let blocks = replacedBlocks(typed.map(\.text), fixed.map(\.text))
         // Most of it gone, or all of it: the field was rewritten (a chat app's field after
-        // sending, or showing another chat), not corrected (FLU-153).
+        // sending, or showing another chat), not corrected (FLU-153). A dictation of three
+        // words or fewer may be fixed outright (« clod » → « Claude »): `looksAlike` judges it.
         let kept = typed.count - blocks.reduce(0) { $0 + $1.old.count }
-        guard kept > 0, typed.count <= 3 || kept * 2 >= typed.count else { return [] }
+        guard typed.count <= 3 || (kept > 0 && kept * 2 >= typed.count) else { return [] }
 
         var proposals: [Proposal] = []
         for block in blocks {
