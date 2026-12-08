@@ -173,7 +173,7 @@ struct TapWatchdogReplayTests {
         replay.run(0...120, sound: { _, _ in false })
         #expect(replay.rebuildTimes.prefix(2) == [5, 10])
         #expect(!replay.notices.contains(TapWatchdog.permissionNotice))
-        #expect(replay.notices.dropFirst().allSatisfy { $0?.hasPrefix("Le son de l'appel est coupé") == true })
+        #expect(replay.notices.dropFirst().allSatisfy { $0 == TapWatchdog.callLostNotice })
     }
 
     @Test func aRebuiltTapThatCarriedSoundNeverMeansPermission() {
