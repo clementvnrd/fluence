@@ -1349,11 +1349,7 @@ final class DictationController {
     /// The name of the microphone dictation listens to, for « Rien entendu ». A device name,
     /// shown on the capsule and never logged.
     fileprivate static func microphoneName() -> String? {
-        let uid = Settings.shared.selectedMicrophoneUID
-        let devices = AudioDevices.availableInputDevices()
-        if uid != "default", let chosen = devices.first(where: { $0.id == uid }) { return chosen.name }
-        guard let defaultID = AudioDevices.defaultInputDeviceID() else { return nil }
-        return devices.first { $0.deviceID == defaultID }?.name
+        MicrophoneName.inUse(AudioDevices.availableInputDevices(), selectedUID: Settings.shared.selectedMicrophoneUID)?.name
     }
 }
 

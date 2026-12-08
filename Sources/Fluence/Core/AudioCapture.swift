@@ -40,9 +40,10 @@ final class AudioCapture: @unchecked Sendable {
 
     var isRunning: Bool { sink != nil }
 
-    /// The microphone picked in Settings (Clement's picker): a Core Audio device UID, or nil
-    /// for the system input. Applied to this engine's input only — the Mac's own default
-    /// input is never changed. Read at every start, so a new choice takes effect next hold.
+    /// The microphone this capture records from (FLU-153: the choice made in Réglages, or
+    /// the one `MicrophoneRouting` picks): a Core Audio device UID, or nil for the system
+    /// input. Applied to this engine's input only — the Mac's own default input is never
+    /// changed. Chosen at every start, so a new choice or device takes effect next hold.
     private var deviceUID: String?
 
     init() {
@@ -63,6 +64,10 @@ final class AudioCapture: @unchecked Sendable {
     ) throws {
         guard sink == nil else { return }
         let sink = TapSink(onBuffer: onBuffer, onLevel: onLevel, onInterrupted: onInterrupted)
+        let devices = AudioDevices.availableInputDevices()
+        let route = AudioDevices.dictationRoute(deviceUID ?? MicrophoneAvailability.systemUID, devices: devices)
+        let deviceUID = AudioDevices.captureUID(route, devices: devices)
+        Log.audio.info("dictation mic: \(route.reason.rawValue, privacy: .public)")
         recoveries = 0
         if deviceUID != self.deviceUID {
             // A different device: start from a fresh engine rather than re-pointing a

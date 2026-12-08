@@ -71,6 +71,8 @@ final class MeetingController {
     @ObservationIgnored private var levelFollower = LevelFollower()
     /// FLU-152: the meeting mic's own level, for the panel's mic row; about 10 updates a second.
     private(set) var micLevel: Float = 0
+    /// The device the meeting mic records from (FLU-153), for the panel's mic row.
+    private(set) var micUID: String?
     @ObservationIgnored private var micLevelFollower = LevelFollower()
 
     /// The recording panel shows the controls and the live transcript (mock-up 07, step 3)
@@ -376,6 +378,7 @@ final class MeetingController {
                     }
                 }
                 session.followMicrophoneChoice()
+                if self.micUID != session.micRoute.uid { self.micUID = session.micRoute.uid }
                 let silent = session.isMicSilent()
                 if silent != self.isMicSilent {
                     self.isMicSilent = silent

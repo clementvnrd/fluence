@@ -143,6 +143,18 @@ enum CoreAudioObjects {
         return status == noErr && object != kAudioObjectUnknown ? object : nil
     }
 
+    /// UIDs of the input devices that processes matching `bundleID` record from (FLU-153). A
+    /// voice-processing aggregate stands for the devices it is made of.
+    static func inputDeviceUIDs(ofProcesses bundleID: (String) -> Bool) -> [String] {
+        processes().filter { $0.isRunningInput && bundleID($0.bundleID) }
+            .flatMap { array($0.objectID, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput, of: AudioObjectID.self, zero: 0) }
+            .flatMap { device in
+                let parts = array(device, kAudioAggregateDevicePropertyActiveSubDeviceList, of: AudioObjectID.self, zero: 0)
+                return parts.isEmpty ? [device] : parts
+            }
+            .compactMap(uid)
+    }
+
     /// Every process object, with its bundle ID (falling back to the running app's) and
     /// whether it is currently doing input/output. Polled, not observed: per-process
     /// listeners are unreliable.

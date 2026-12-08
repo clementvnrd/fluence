@@ -20,8 +20,13 @@ final class MeetingSession {
     /// FLU-152: the loudest mic sample since the ticker last looked, and what it means.
     private let micPeak = InputLevelBox()
     private var silentMic = SilentMicWatch()
-    /// The microphone the mic capture was given, to follow a new choice in Réglages.
-    private var micUID: String
+    /// The microphone choice last read from Réglages, to follow a new one.
+    private var micChoice: String
+    /// The device the mic records from and why (FLU-153), for the panel's mic row.
+    private(set) var micRoute = MicrophoneRouting.Route(uid: nil, reason: .none)
+    /// On « Automatique », the call app may open its mic after the recording starts: its
+    /// device is looked for again during these first seconds.
+    private static let callAppSearch: TimeInterval = 10
     /// Meeting time the app was last seen on the mic (call-ended rule).
     var appLastOnMic: TimeInterval = 0
     /// Remote display names read from the meeting window so far, cleaned, and whether its
@@ -95,7 +100,7 @@ final class MeetingSession {
         self.systemContinuation = systemContinuation
 
         startHost = MeetingAudioFormat.now
-        micUID = Settings.shared.selectedMicrophoneUID
+        micChoice = Settings.shared.selectedMicrophoneUID
 
         // The system side first: whether it exists decides the mic's echo stage.
         let dropped = DroppedBlocks()
@@ -158,7 +163,7 @@ final class MeetingSession {
 
         do {
             try mic.start(
-                deviceUID: micUID,
+                deviceUID: routeMicrophone(),
                 onAudio: { dropped.note(micContinuation.yield($0)) },
                 onFailure: { _ in Task { @MainActor in onFailure(.captureFailed) } }
             )
@@ -246,10 +251,34 @@ final class MeetingSession {
 
     /// Called once a second: a microphone chosen in Réglages during the meeting is used from now on.
     func followMicrophoneChoice() {
-        let uid = Settings.shared.selectedMicrophoneUID
-        guard uid != micUID else { return }
-        micUID = uid
-        mic.use(deviceUID: uid)
+        let choice = Settings.shared.selectedMicrophoneUID
+        guard choice != micChoice || (isAutomatic(choice) && elapsed < Self.callAppSearch) else { return }
+        micChoice = choice
+        let previous = micRoute
+        let uid = routeMicrophone()
+        if micRoute != previous { mic.use(deviceUID: uid) }
+    }
+
+    private func isAutomatic(_ choice: String) -> Bool {
+        MicrophoneAvailability.state(selectedUID: choice, availableUIDs: []) == .system
+    }
+
+    /// Sets `micRoute` for `micChoice` and returns what the mic capture is given. A choice
+    /// made by name goes as is: unplugged, the capture takes the system input and comes back
+    /// to it on its next rebuild (FLU-152).
+    private func routeMicrophone() -> String? {
+        let devices = AudioDevices.availableInputDevices()
+        let automatic = isAutomatic(micChoice)
+        let callApp = automatic ? app.map { app in CoreAudioObjects.inputDeviceUIDs(ofProcesses: app.matches) } ?? [] : []
+        let route = MicrophoneRouting.meeting(
+            selectedUID: micChoice,
+            inputs: devices.map(\.routingInput),
+            systemDefaultUID: devices.first(where: \.isDefault)?.id,
+            callAppUIDs: callApp
+        )
+        if route != micRoute { Log.audio.info("meeting mic: \(route.reason.rawValue, privacy: .public)") }
+        micRoute = route
+        return automatic ? AudioDevices.captureUID(route, devices: devices) : micChoice
     }
 
     /// Audio blocks dropped since the last call (never their content).

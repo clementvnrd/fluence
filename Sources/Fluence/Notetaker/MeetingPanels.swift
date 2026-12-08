@@ -372,7 +372,7 @@ private struct RecordingPanelExpanded: View {
                 if let title = controller.meeting?.title, !title.isEmpty {
                     Text(title).font(DS.Font.title).foregroundStyle(DS.Color.ink).lineLimit(2)
                 }
-                MeetingMicrophoneRow(level: controller.micLevel, isSilent: controller.isMicSilent)
+                MeetingMicrophoneRow(level: controller.micLevel, isSilent: controller.isMicSilent, recordingUID: controller.micUID)
                 HStack(spacing: 8) {
                     Toggle(isOn: $controller.keepAudio) {
                         Text("Garder l'audio").font(DS.Font.label).foregroundStyle(DS.Color.ink)
