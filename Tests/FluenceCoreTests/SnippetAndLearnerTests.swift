@@ -174,6 +174,51 @@ struct EditLearnerTests {
         #expect(EditLearner.proposals(inserted: "Use xyz.", edited: "Use \(long).").isEmpty)
     }
 
+    /// FLU-153: a chat app reuses its message field. After sending or switching chats the
+    /// field holds something else (« WhatsApp », a group name), which is not a correction.
+    @Test func aRewrittenFieldTeachesNothing() {
+        let sentence = "essaie de l'intégrer d'une manière ou d'une autre demain."
+        let whole = 0..<sentence.utf16.count
+        let span = EditLearner.follow(whole, from: sentence, to: "WhatsApp")
+        let edited = span.flatMap { EditLearner.text(of: $0, in: "WhatsApp") }
+        #expect(edited == "WhatsApp")
+        #expect(EditLearner.proposals(inserted: sentence, edited: "WhatsApp").isEmpty)
+        #expect(EditLearner.proposals(inserted: sentence, edited: "Famille Dupont").isEmpty)
+        // Most of the words gone: a rewrite, even with a few left.
+        #expect(EditLearner.proposals(inserted: sentence, edited: "essaie de WhatsApp Famille Dupont").isEmpty)
+        // Short, but nothing in common.
+        #expect(EditLearner.proposals(inserted: "ok merci", edited: "Famille Dupont").isEmpty)
+        #expect(EditLearner.proposals(inserted: "ok merci", edited: "").isEmpty)
+    }
+
+    @Test func heardAndWrittenMustLookAlike() {
+        #expect(EditLearner.proposals(inserted: "Mon compte Finari marche.", edited: "Mon compte Finary marche.")
+            == [EditLearner.Proposal(heard: "Finari", written: "Finary")])
+        #expect(EditLearner.proposals(inserted: "J'ai vu nova tec hier.", edited: "J'ai vu Novatek hier.")
+            == [EditLearner.Proposal(heard: "nova tec", written: "Novatek")])
+        #expect(EditLearner.proposals(inserted: "Lance claudecode ici.", edited: "Lance Claude Code ici.")
+            == [EditLearner.Proposal(heard: "claudecode", written: "Claude Code")])
+        // A one-word dictation fixed outright still teaches the word.
+        #expect(EditLearner.proposals(inserted: "clod", edited: "Claude")
+            == [EditLearner.Proposal(heard: "clod", written: "Claude")])
+        // One word swapped for an unrelated name: the user changed their mind, not a mishearing.
+        #expect(EditLearner.proposals(inserted: "Je vais l'intégrer demain.", edited: "Je vais WhatsApp demain.").isEmpty)
+    }
+
+    @Test func theHeardSideIsAtMostThreeWords() {
+        #expect(EditLearner.proposals(inserted: "We will use a b c d for the next release.",
+                                      edited: "We will use Abcd for the next release.").isEmpty)
+        #expect(EditLearner.proposals(inserted: "We will use a b c for the next release.",
+                                      edited: "We will use Abc for the next release.")
+            == [EditLearner.Proposal(heard: "a b c", written: "Abc")])
+    }
+
+    @Test func aFieldWithNoWordOfTheDictationLeft() {
+        #expect(EditLearner.sharesAWord("Ask clod about it.", with: "Dear team, Ask Claude about it."))
+        #expect(!EditLearner.sharesAWord("Ask clod about it.", with: "WhatsApp"))
+        #expect(!EditLearner.sharesAWord("Ask clod about it.", with: ""))
+    }
+
     @Test func theInsertedSpanIsFollowedThroughEdits() {
         let field = "Dear team, Ask clod about it. Thanks"
         let at = (field as NSString).range(of: "Ask clod about it.")

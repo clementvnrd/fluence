@@ -80,6 +80,8 @@ final class EditWatcher {
             try? await Task.sleep(for: Self.poll)
             guard let current = Self.value(of: pending.element) else { break }
             guard current != last else { continue }
+            // Message sent or chat switched: judge the last value that still held the dictation.
+            guard EditLearner.sharesAWord(pending.text, with: current) else { break }
             guard let moved = EditLearner.follow(span, from: last, to: current) else { return }
             span = moved
             last = current

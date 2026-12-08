@@ -84,6 +84,12 @@ public enum EditLearner {
         return String(decoding: units[span], as: UTF16.self)
     }
 
+    /// Whether any word of `text` is still in `field`. None left: the message was sent or the
+    /// field now shows something else, so there is nothing more to follow.
+    public static func sharesAWord(_ text: String, with field: String) -> Bool {
+        !Set(words(text).map(\.text)).isDisjoint(with: words(field).map(\.text))
+    }
+
     // MARK: - Comparing words
 
     /// What the user's edit of `inserted` into `edited` teaches the dictionary.
@@ -92,8 +98,15 @@ public enum EditLearner {
         let fixed = words(edited)
         guard !typed.isEmpty, !fixed.isEmpty else { return [] }
 
+        let blocks = replacedBlocks(typed.map(\.text), fixed.map(\.text))
+        // Most of it gone, or all of it: the field was rewritten (a chat app's field after
+        // sending, or showing another chat), not corrected (FLU-153). A dictation of three
+        // words or fewer may be fixed outright (« clod » → « Claude »): `looksAlike` judges it.
+        let kept = typed.count - blocks.reduce(0) { $0 + $1.old.count }
+        guard typed.count <= 3 || (kept > 0 && kept * 2 >= typed.count) else { return [] }
+
         var proposals: [Proposal] = []
-        for block in replacedBlocks(typed.map(\.text), fixed.map(\.text)) {
+        for block in blocks {
             let old = Array(typed[block.old])
             let new = Array(fixed[block.new])
             if old.count == new.count {
@@ -122,6 +135,7 @@ public enum EditLearner {
 
     private static func add(heard: String, written: String, atSentenceStart: Bool, to proposals: inout [Proposal]) {
         guard heard != written, written.count <= maximumLength, written.count(where: \.isLetter) >= 2 else { return }
+        guard heard.split(separator: " ").count <= 3, heard.count <= maximumLength, looksAlike(heard, written) else { return }
         // Addresses, paths and numbers aren't dictionary words.
         guard !written.contains(where: { "@/\\:".contains($0) }), !written.allSatisfy({ !$0.isLetter }) else { return }
 
@@ -136,6 +150,29 @@ public enum EditLearner {
 
         let proposal = Proposal(heard: heard, written: written)
         if !proposals.contains(proposal) { proposals.append(proposal) }
+    }
+
+    /// A mishearing is spelled close to what was meant (« clod » → « Claude », « cloud flare »
+    /// → « Cloudflare »); an unrelated word is the user changing their mind, not the engine.
+    static func looksAlike(_ heard: String, _ written: String) -> Bool {
+        let a = Array(SnippetMatcher.fold(heard).filter { $0 != " " })
+        let b = Array(SnippetMatcher.fold(written).filter { $0 != " " })
+        return editDistance(a, b) * 2 <= max(a.count, b.count)
+    }
+
+    /// Levenshtein distance, one row at a time.
+    private static func editDistance(_ a: [Character], _ b: [Character]) -> Int {
+        var row = Array(0...b.count)
+        for (i, x) in a.enumerated() {
+            var diagonal = row[0]
+            row[0] = i + 1
+            for (j, y) in b.enumerated() {
+                let above = row[j + 1]
+                row[j + 1] = x == y ? diagonal : min(diagonal, row[j], above) + 1
+                diagonal = above
+            }
+        }
+        return row[b.count]
     }
 
     /// Capitalised ("Claude"), all caps ("NASA") or internal capitals ("iPhone", "McKinsey").
