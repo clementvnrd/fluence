@@ -85,7 +85,7 @@ final class MeetingSession {
         meetingID = meeting.id
         self.app = app
         // With no meeting app, « something plays » means any app: see `TapWatchdog`.
-        watchdog = TapWatchdog(global: app == nil)
+        watchdog = TapWatchdog(global: app == nil, heardOnThisMac: AppPaths.defaults.bool(forKey: SystemAudioTap.heardSoundKey))
         self.appPID = appPID
         self.userNames = userNames
         key = try MeetingStore.shared.meetingKey(for: meeting.id, create: true)
@@ -229,7 +229,10 @@ final class MeetingSession {
             at: elapsed,
             secondsSinceSignal: status.secondsSinceSignal,
             everHadSignal: status.everHadSignal,
-            sourcePlaying: tap.isSourcePlaying()
+            sourcePlaying: tap.isSourcePlaying(),
+            routeChanged: tap.takeRouteChange(),
+            secondsSinceCallback: tap.secondsSinceCallback(),
+            canWiden: tap.scope != .global
         ) {
         case .wait:
             return .quiet
@@ -237,8 +240,13 @@ final class MeetingSession {
             Log.audio.info("system tap carries sound again")
             return .recovered
         case .rebuild(let notice):
-            rebuildTap()
+            rebuildTap(from: tap.scope)
             return notice.map(WatchdogReport.warn) ?? .quiet
+        case .widen:
+            // No audio reaches this tap at all: the same tap again would not hear more.
+            Log.audio.info("system tap got no audio from \(tap.scope.rawValue, privacy: .public), widening")
+            rebuildTap(from: tap.scope.wider)
+            return .quiet
         }
     }
 
@@ -286,9 +294,9 @@ final class MeetingSession {
         dropped.take()
     }
 
-    private func rebuildTap() {
+    private func rebuildTap(from scope: SystemAudioTap.Scope) {
         tap?.stop()
-        let replacement = SystemAudioTap(app: app)
+        let replacement = SystemAudioTap(app: app, from: scope)
         let continuation = systemContinuation
         let dropped = dropped
         do {

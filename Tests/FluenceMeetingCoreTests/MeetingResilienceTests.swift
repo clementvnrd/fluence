@@ -70,15 +70,23 @@ private struct TapReplay {
     var watchdog: TapWatchdog
     var tapStart: TimeInterval = 0
     var lastSignal: TimeInterval?
+    var lastCallback: TimeInterval?
+    /// 0 bundle IDs, 1 processes, 2 global: how far `.widen` has gone.
+    var scope: Int
     /// Every decision that was not `.wait`, with its time.
     var events: [(time: TimeInterval, decision: TapWatchdog.Decision)] = []
 
-    init(global: Bool) {
-        watchdog = TapWatchdog(global: global)
+    init(global: Bool, heardOnThisMac: Bool = false) {
+        watchdog = TapWatchdog(global: global, heardOnThisMac: heardOnThisMac)
+        scope = global ? 2 : 0
     }
 
     var rebuildTimes: [TimeInterval] {
         events.compactMap { if case .rebuild = $0.decision { $0.time } else { nil } }
+    }
+
+    var widenTimes: [TimeInterval] {
+        events.compactMap { $0.decision == .widen ? $0.time : nil }
     }
 
     var notices: [String?] {
@@ -91,23 +99,37 @@ private struct TapReplay {
 
     /// - Parameters:
     ///   - playing: whether the source plays during second `t`.
+    ///   - io: whether the tap's IOProc runs during second `t`, given the scope in use.
     ///   - sound: whether the tap in use carries signal during second `t`, given its age.
-    mutating func run(_ seconds: ClosedRange<Int>, playing: (Int) -> Bool = { _ in true }, sound: (_ t: Int, _ age: TimeInterval) -> Bool) {
+    ///   - route: whether the output, the aggregate's rate or the tap's format changed during second `t`.
+    mutating func run(
+        _ seconds: ClosedRange<Int>,
+        playing: (Int) -> Bool = { _ in true },
+        io: (_ t: Int, _ scope: Int) -> Bool = { _, _ in true },
+        sound: (_ t: Int, _ age: TimeInterval) -> Bool,
+        route: (Int) -> Bool = { _ in false }
+    ) {
         for t in seconds {
             let now = TimeInterval(t)
-            if sound(t, now - tapStart) { lastSignal = now }
+            let running = io(t, scope)
+            if running { lastCallback = now }
+            if running, sound(t, now - tapStart) { lastSignal = now }
             let decision = watchdog.update(
                 at: now,
                 secondsSinceSignal: now - (lastSignal ?? tapStart),
                 everHadSignal: lastSignal != nil,
-                sourcePlaying: playing(t)
+                sourcePlaying: playing(t),
+                routeChanged: route(t),
+                secondsSinceCallback: now - (lastCallback ?? tapStart),
+                canWiden: scope < 2
             )
             guard decision != .wait else { continue }
             events.append((now, decision))
-            if case .rebuild = decision {
-                tapStart = now
-                lastSignal = nil
-            }
+            if decision == .widen { scope += 1 }
+            if case .recovered = decision { continue }
+            tapStart = now
+            lastSignal = nil
+            lastCallback = nil
         }
     }
 }
@@ -127,13 +149,29 @@ struct TapWatchdogReplayTests {
     }
 
     @Test func noPermissionWarningUntilARebuiltTapIsSilentToo() {
-        for global in [false, true] {
-            var replay = TapReplay(global: global)
-            replay.run(0...120, sound: { _, _ in false })
-            #expect(replay.rebuildTimes.prefix(2) == [5, 10])
-            #expect(replay.notices.prefix(3) == [nil, TapWatchdog.permissionNotice, nil])
-            #expect(replay.notices.filter { $0 == TapWatchdog.permissionNotice }.count == 1)
-        }
+        var replay = TapReplay(global: false)
+        replay.run(0...120, sound: { _, _ in false })
+        #expect(replay.rebuildTimes.prefix(2) == [5, 10])
+        #expect(replay.notices.prefix(3) == [nil, TapWatchdog.permissionNotice, nil])
+        #expect(replay.notices.filter { $0 == TapWatchdog.permissionNotice }.count == 1)
+    }
+
+    /// Area 2: a global tap's « source » is any app holding its output open, often silent, so its
+    /// silence says nothing about the permission (13:29 on 2026-12-08: allowed, yet warned).
+    @Test func aSilentGlobalTapNeverClaimsAPermissionProblem() {
+        var replay = TapReplay(global: true)
+        replay.run(0...120, sound: { _, _ in false })
+        #expect(replay.rebuildTimes.prefix(2) == [5, 10])
+        #expect(!replay.notices.contains(TapWatchdog.permissionNotice))
+    }
+
+    /// A tap that once carried sound on this Mac proves the permission was granted.
+    @Test func aMacWhereATapHeardSoundNeverClaimsAPermissionProblem() {
+        var replay = TapReplay(global: false, heardOnThisMac: true)
+        replay.run(0...120, sound: { _, _ in false })
+        #expect(replay.rebuildTimes.prefix(2) == [5, 10])
+        #expect(!replay.notices.contains(TapWatchdog.permissionNotice))
+        #expect(replay.notices.dropFirst().allSatisfy { $0?.hasPrefix("Le son de l'appel est coupé") == true })
     }
 
     @Test func aRebuiltTapThatCarriedSoundNeverMeansPermission() {
@@ -171,5 +209,52 @@ struct TapWatchdogReplayTests {
         #expect(replay.recoveries == [104])
         replay.run(111...200, sound: { _, _ in false })
         #expect(replay.rebuildTimes.count == 2 * TapWatchdog.globalRebuildLimit)
+    }
+
+    /// 13:29 on 2026-12-08: a manual (global) recording, IO running, nothing audible while some
+    /// app held its output open. The log shows rebuilds at +5.4, +10.6 and +20.7 s, then none.
+    @Test func replayOf1329KeepsItsThreeRebuildsAndSaysNothing() {
+        var replay = TapReplay(global: true)
+        replay.run(0...450, sound: { _, _ in false })
+        #expect(replay.rebuildTimes == [5, 10, 20])
+        #expect(replay.notices.allSatisfy { $0 == nil })
+    }
+
+    /// 10:51 on 2026-12-08: a Safari call whose bundle-ID tap never got one IO callback; the
+    /// same tap was rebuilt again and again. Widening reaches a tap that hears the call.
+    @Test func replayOf1051WidensInsteadOfRebuildingTheSameTap() {
+        var replay = TapReplay(global: false)
+        replay.run(0...64, io: { _, scope in scope == 2 }, sound: { t, _ in t % 4 != 0 })
+        #expect(replay.widenTimes == [3, 6])
+        #expect(replay.rebuildTimes.isEmpty)
+        #expect(replay.notices.isEmpty)
+    }
+
+    @Test func noIOWhileNothingPlaysIsLeftAlone() {
+        var replay = TapReplay(global: false)
+        replay.run(0...60, playing: { _ in false }, io: { _, _ in false }, sound: { _, _ in false })
+        #expect(replay.events.isEmpty)
+    }
+
+    @Test func aGlobalTapWithNoIOIsNotWidened() {
+        var replay = TapReplay(global: false)
+        replay.scope = 2
+        replay.run(0...4, io: { _, _ in false }, sound: { _, _ in false })
+        #expect(replay.widenTimes.isEmpty)
+    }
+
+    /// AirPods switching to the call profile post several changes; one quiet rebuild once settled.
+    @Test func routeChangesRebuildOnceSettledWithoutAMessage() {
+        var replay = TapReplay(global: false)
+        replay.run(0...30, sound: { _, _ in true }, route: { $0 == 1 || $0 == 2 })
+        #expect(replay.rebuildTimes == [3])
+        #expect(replay.notices == [nil])
+    }
+
+    @Test func aRouteChangeResetsTheSilenceBackoff() {
+        var replay = TapReplay(global: false)
+        replay.run(0...40, sound: { _, _ in false }, route: { $0 == 30 })
+        // Silence rebuilds at 5, 10, 20; the route rebuild at 31 starts the waits over: next at 36.
+        #expect(replay.rebuildTimes == [5, 10, 20, 31, 36])
     }
 }
