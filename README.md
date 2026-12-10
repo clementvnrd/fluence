@@ -58,7 +58,7 @@ tap arms itself as soon as Accessibility is granted — no restart. Hold **⌥ E
 | Modifier-only shortcut (e.g. ⌃ ⌥) + Space | Hands-free, from a hold |
 | Esc | Cancel the dictation in progress — nothing is typed |
 | The Command Mode shortcut (⌘ ⌥ by default) | **Command Mode**: say how to change the selected text ("make it shorter", "traduis en anglais"); with nothing selected, the whole field is rewritten |
-| ⌥L | Switch the dictation language (Français ⇄ English, ⇄ Auto with Whisper) |
+| ⌥L | Switch the dictation language (Français ⇄ English) |
 | ⌃⌘V / ⌃⌘C | Paste / copy the last transcript |
 
 Both shortcuts are recorded in Réglages ▸ Dictée: any combination of at
@@ -129,14 +129,12 @@ it writes is dropped (the free rewrite answered or reworded French dictations, F
 languages Medium applies self-corrections, lists and numbers, and High also rewrites in the
 style chosen for the kind of app, both checked by `CleanupGuard`. Every
 model pass falls back to Light when the model is unavailable, fails or times out. The
-old on/off and "smart cleanup" switches migrate once to None / Light / Medium. With **Whisper**,
-whose output is already punctuated, the model passes are skipped unless *Nettoyage par le
-modèle avec Whisper* (Réglages ▸ Transcription ▸ Avancé) is on. *Formatage code & terminaux* (on by default) turns spoken symbols into code ("double tiret
+old on/off and "smart cleanup" switches migrate once to None / Light / Medium. *Formatage code & terminaux* (on by default) turns spoken symbols into code ("double tiret
 amend" → `--amend`, "accolade ouvrante" → `{`) and drops the final full stop of a one-line
 command, in editors and terminals.
 
-**Languages.** Auto, or one of Parakeet v3's 25 European languages. Apple's engine listens
-in that language (Auto: the Mac's language); Parakeet gets it as a script hint. In Auto,
+**Languages.** Auto, or one of Parakeet v3's 25 European languages. Parakeet gets it as a
+script hint; Apple's engine, while it stands in, listens in that language (Auto: the Mac's). In Auto,
 cleanup detects each dictation's language. English and French have their own fillers,
 spoken punctuation and model instructions; French also gets its typography (non-breaking
 space before `; : ! ?` and inside « »). Fillers that are also words — "ben", "genre", "du
@@ -199,9 +197,8 @@ name, dependencies and branch.
 
 Network — every outgoing connection, and nothing else:
 
-* **Speech models, once, on first use**, from Hugging Face: Parakeet (when that engine is
-  chosen), Whisper (when chosen),
-  and the meeting models (voice activity, speaker separation) at the first meeting. Apple's
+* **Speech models, once, on first use**, from Hugging Face: Parakeet (asked for in the
+  onboarding, Réglages or the menu) and the meeting models (voice activity, speaker separation) at the first meeting. Apple's
   French speech asset is downloaded by macOS itself.
 * **Updates** (every build except a test copy or `FEED_URL=`, FLU-26): the feed baked into the app (`SUFeedURL`) is read
   at launch and once a day, then the new version's archive is downloaded. No system profile is
@@ -277,9 +274,9 @@ Sources/
 │   ├── FluenceApp.swift     @main, AppDelegate, menu bar
 │   ├── Core/                DictationController, AudioCapture, AudioDevices (mic picker),
 │   │                        HotkeyMonitor + CarbonHotkey, TextInjector, CommandTarget,
-│   │                        AutoLearningEngine, EngineComparison, WisprTrigger
-│   ├── Transcription/       TranscriptionEngine, AppleSpeechEngine, WhisperEngine + WhisperModels,
-│   │                        ParakeetEngine, WisprReader
+│   │                        AutoLearningEngine, EngineComparison (dev builds), WisprTrigger
+│   ├── Transcription/       TranscriptionEngine, ParakeetEngine, AppleSpeechEngine (stand-in),
+│   │                        CloudEngine, WisprReader
 │   ├── Formatting/          TextFormatter (rules), FoundationModelFormatter, DictationPipeline,
 │   │                        CommandRewriter
 │   ├── Dictionary/          DictionaryStore (file + watcher), EditWatcher (auto-learn), TechLexicon
@@ -302,23 +299,31 @@ Sources/
 
 ## Speech engines
 
-| | Apple SpeechTranscriber | Whisper (WhisperKit) | Parakeet Ultra (FluidAudio) |
-|---|---|---|---|
-| Dependency | none (macOS 26) | SwiftPM (`argmax-oss-swift`) | SwiftPM |
-| Model download | OS-managed | Base ~140 MB / Small ~480 MB / Large Turbo ~1.5 GB, first use | ~600 MB, first use |
-| French, words wrong (FLU-24 bench, M2) | 7.6 % clean, 24 % tech words via webcam | Small: 13 % / 45 % · Turbo: slower than real time | **6.7 % / 11.5 %**, 100× real time |
-| Live text while speaking | yes | no (on release) | no (on release) |
-| Languages | many — Réglages (Auto = the Mac's) | French, English, Auto-detect (code-switching) | 25 European, auto-detected or hinted |
-| Dictionary biasing | yes (`contextualStrings`) | one short sentence: the last sentence and up to 8 of your own terms (FLU-20) | none (CTC rescoring measured worse, removed in FLU-158) |
+| | Parakeet Ultra (FluidAudio) | Apple SpeechTranscriber |
+|---|---|---|
+| Role | the engine, for dictation and meetings | stand-in until Parakeet is downloaded, and the retry when Parakeet fails |
+| Dependency | SwiftPM | none (macOS 26) |
+| Model download | ~600 MB, first use, on the user's click | OS-managed |
+| French, words wrong (FLU-24 bench, M2) | **6.7 % / 11.5 %**, 100× real time | 7.6 % clean, 24 % tech words via webcam |
+| Live text while speaking | no (on release) | yes |
+| Languages | 25 European, auto-detected or hinted | the dictation language (Auto = the Mac's) |
+| Dictionary biasing | none (CTC rescoring measured worse, removed in FLU-158) | yes (`contextualStrings`) |
 
-Parakeet is the engine to use in French (`docs/SPEECH-MODELS.md`: the bench, and why the
-newer models people suggest are not in). The engine and the Whisper model are chosen in
-Réglages ▸ Transcription ▸ Avancé; the microphone in Réglages ▸ Dictée (any
-input, without changing the Mac's default).
+> Whisper, Cohere et Apple (comme choix) : retirés de l'app le 2026-12-10 (FLU-158), décision de
+> Clément : Parakeet et Précis seulement.
 
-**Compare mode** (menu bar) runs every engine on one recording and shows them side by side
-— and types nothing. If Wispr Flow is installed and its key was held for the same
-utterance, its result (read-only from its local database) joins the comparison.
+Parakeet is the only local engine offered (FLU-158, Clément's decision of 2026-12-10); the
+other choice is **Précis**, the opt-in cloud engine (ElevenLabs), with Parakeet as its
+fallback. Whisper and Cohere Transcribe were removed from the app; models of theirs left on a
+Mac are listed in Réglages ▸ Transcription ▸ Avancé ▸ *Modèles sur ce Mac* as unused, deleted
+only on a click. `docs/SPEECH-MODELS.md` keeps the bench and the verdict on every model
+measured. The microphone is chosen in Réglages ▸ Dictée (any input, without changing the
+Mac's default).
+
+**Compare mode** (developer builds only: `make install`, not `make release`) runs Apple and
+Parakeet on one recording and shows them side by side — and types nothing. If Wispr Flow is
+installed and its key was held for the same utterance, its result (read-only from its local
+database) joins the comparison.
 
 ---
 
