@@ -184,28 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// `fluence://show` brings the comparison window forward, `fluence://correct` the
-    /// correction window — only when the user already has it on screen.
-    ///
-    /// Nothing destructive is reachable from here on purpose: any app, and any web page
-    /// after one browser prompt, can open a custom-scheme URL. The old `clear` action wiped
-    /// the whole history that way, with no confirmation. Both windows show past dictations,
-    /// so a URL never opens one the user had closed (audit 3 A5-9): during a screen share
-    /// that would put their text in front of the audience.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == "fluence" {
-            let title: String? = switch url.host {
-            case "show": Self.comparisonTitle
-            case "correct": Self.correctionTitle
-            default: nil
-            }
-            guard let title, NSApp.windows.contains(where: { $0.title == title && $0.isVisible }) else { continue }
-            Self.showWindow(titled: title)
-        }
-    }
-
     /// Goes through AppKit, not SwiftUI's `openWindow` (a view-only environment value), so
-    /// the delegate and the URL handler can call it too.
+    /// the delegate can call it too.
     static func showComparisonWindow() {
         showWindow(titled: comparisonTitle)
     }
