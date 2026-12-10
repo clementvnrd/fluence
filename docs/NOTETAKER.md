@@ -17,7 +17,7 @@ Status: **built for macOS (milestones 1–3), never run on a real call yet.** Th
 | Detection (mic in use, browser titles, calendar) | `Notetaker/MeetingDetector.swift`, `CalendarContext.swift`, `MeetingWindowReader.swift` |
 | Capture (process tap, meeting mic, encrypted spool) | `SystemAudioTap.swift`, `MicCapture.swift`, `MeetingAudioSpool.swift` |
 | Echo cancellation, VAD, Parakeet per utterance | `ChannelPipeline.swift`, `MeetingSpeechModels.swift` |
-| Final pass: diarization, naming, voice prints | `MeetingFinalizer.swift`, `VoicePrintStore.swift` |
+| Final pass: diarization, naming | `MeetingFinalizer.swift` |
 | Orchestration and panels | `MeetingController.swift`, `MeetingSession.swift`, `MeetingPanels.swift` |
 | Notes (Foundation Models map-reduce), library, export, settings | `Notetaker/Notes/`, `Notetaker/Library/`, `Notetaker/Settings/`, `Sources/FluenceNotesCore/` |
 | Encrypted storage | `MeetingStore.swift` |
@@ -29,8 +29,8 @@ meeting recording only. Meeting settings are split between *Réunions* and *Conf
 
 Deviations from the design below: utterances are capped at **14.5 s** (Parakeet's single-pass
 window, to avoid FluidAudio's chunk seams); live labels are **You / Others** by channel (shown as *Vous* / *Les autres*) and
-speaker names arrive with the final pass (no live diarizer); voice prints only match
-calendar attendees.
+speaker names arrive with the final pass (no live diarizer). Voice prints were removed on
+2026-12-10 (FLU-158, Clément): nothing ever enrolled one.
 
 ## Decisions (FLU-9, Clement, 2026-10-07)
 
@@ -38,7 +38,7 @@ calendar attendees.
 |---|---|
 | 1 | Hardening first (FLU-1…FLU-4), then the Notetaker (FLU-6…FLU-8). |
 | 2 | Meeting audio is **not kept** by default; a per-meeting checkbox keeps it. |
-| 3 | Voice prints are **opt-in, off by default**; names come first from Zoom/Teams/Meet and the calendar. |
+| 3 | Voice prints are **opt-in, off by default**; names come first from Zoom/Teams/Meet and the calendar. Removed in FLU-158. |
 | 4 | FluidAudio is upgraded 0.15.6 → 0.17.5 at the start of the Notetaker. |
 | 6 | The product is named **Fluence**. |
 | 7 | Windows hardware testing later; the Windows port (FLU-10) waits. Superseded: the Windows app was removed (FLU-75). |
@@ -257,17 +257,12 @@ mode (Réglages › Transcription, `Settings.cloudProvider == .elevenLabs` and a
 - Names, in order of confidence:
   1. Display names read from the Zoom/Teams/Meet window via Accessibility, matched to the
      active-speaker indicator over time (what Wispr and Granola do).
-  2. Opt-in **voice prints** (256-d embeddings), matched by Hungarian assignment
-     restricted to calendar attendees, confirmed by the user the first time.
-  3. Calendar attendees as the candidate list and the speaker-count hint.
-  4. Manual rename, applied to every segment of that speaker and remembered. Renaming a
+  2. Calendar attendees as the candidate list and the speaker-count hint.
+  3. Manual rename, applied to every segment of that speaker and remembered. Renaming a
      voice to another speaker's name, or picking one under « Même personne que », **merges**
      the two voices (FLU-22); the user's own voice can absorb another, never the reverse.
-- Voice prints are **biometric data (GDPR art. 9)**: explicit opt-in, per-person delete,
-  never exported, wiped by "delete everything" (the whole `VoicePrints` folder).
-  No screen enrols a voice yet, so the per-meeting voice embeddings an enrolment would
-  start from are **not kept** (FLU-27); they come back with enrolment on rename
-  (`ROADMAP.md`, v0.3, after the FLU-33 bench), deleted with their meeting.
+- Voice prints (biometric data) were planned and removed unused (FLU-158). A `VoicePrints`
+  folder an older version left is not deleted automatically; « Tout effacer » removes it.
 
 ### 2.6 Notes
 - Apple Foundation Models: 4,096-token context shared by prompt and output → **map-reduce**.
@@ -340,7 +335,7 @@ tag `windows-archive`.
 1. **Capture & local transcript** (macOS): detection, dual capture, AEC + dedupe, VAD +
    Parakeet per channel, live "Me / Others" transcript, encrypted store, consent.
 2. **Speakers**: system-channel diarization, word→speaker, names (window, attendees,
-   voice prints, rename).
+   rename).
 3. **Notes**: map-reduce summary, templates, search, Markdown export, retention.
 4. **Windows port**: dropped, the Windows app was removed (FLU-75).
 
