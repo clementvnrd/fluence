@@ -6,17 +6,21 @@ import Testing
 private let nbsp = "\u{00A0}"
 
 struct CleanupLevelTests {
-    @Test func oldSwitchesMapToTheBehaviourTheyHad() {
-        #expect(CleanupLevel.migrated(cleanupEnabled: nil, smartCleanup: nil) == .light)
-        #expect(CleanupLevel.migrated(cleanupEnabled: true, smartCleanup: false) == .light)
-        #expect(CleanupLevel.migrated(cleanupEnabled: true, smartCleanup: true) == .medium)
-        #expect(CleanupLevel.migrated(cleanupEnabled: false, smartCleanup: true) == .none)
-        #expect(CleanupLevel.migrated(cleanupEnabled: false, smartCleanup: nil) == .none)
+    @Test func oldSwitchMapsToTheBehaviourItHad() {
+        #expect(CleanupLevel.migrated(cleanupEnabled: nil) == .light)
+        #expect(CleanupLevel.migrated(cleanupEnabled: true) == .light)
+        #expect(CleanupLevel.migrated(cleanupEnabled: false) == .none)
     }
 
-    @Test func onlyHighRestyles() {
-        #expect(CleanupLevel.allCases.filter(\.usesModel) == [.medium, .high])
-        #expect(CleanupLevel.allCases.filter(\.appliesStyle) == [.high])
+    /// FLU-158: Moyen and Élevé are gone; a stored one reads as Léger, never as nothing.
+    @Test func removedLevelsReadAsLight() {
+        #expect(CleanupLevel.allCases == [.none, .light])
+        #expect(CleanupLevel.stored("medium") == .light)
+        #expect(CleanupLevel.stored("high") == .light)
+        #expect(CleanupLevel.stored("light") == .light)
+        #expect(CleanupLevel.stored("none") == CleanupLevel.none)
+        #expect(CleanupLevel.stored("") == nil)
+        #expect(CleanupLevel.stored(nil) == nil)
     }
 }
 
@@ -149,85 +153,5 @@ struct FrenchTypographyTests {
         #expect(FrenchTypography.apply(to: "Voir https://exemple.fr/page?id=2") == "Voir https://exemple.fr/page?id=2")
         #expect(FrenchTypography.apply(to: "Écris à jean@exemple.fr") == "Écris à jean@exemple.fr")
         #expect(FrenchTypography.apply(to: "Super :)") == "Super :)")
-    }
-}
-
-struct FrenchGuardTests {
-    private func verdict(_ original: String, _ cleaned: String, restyled: Bool = false) -> CleanupGuard.Verdict {
-        CleanupGuard.evaluate(original: original, cleaned: cleaned, language: .french, restyled: restyled)
-    }
-
-    @Test func frenchCleanupWithNumbersAndASelfCorrectionIsAccepted() {
-        #expect(verdict("euh on se voit à dix sept heures non en fait dix huit heures", "On se voit à 18 heures.") == .accepted)
-        #expect(verdict("il y a quatre vingt dix neuf personnes", "Il y a 99 personnes.") == .accepted)
-        #expect(verdict("deux mille vingt six", "2026") == .accepted)
-        #expect(verdict("soixante et onze euros", "71 euros") == .accepted)
-    }
-
-    @Test func frenchElisionsAreNotInventions() {
-        #expect(verdict("j ai vu le document c est bon", "J'ai vu le document, c'est bon.") == .accepted)
-    }
-
-    @Test func anAnsweredFrenchQuestionIsRejected() {
-        guard case .inventedWords = verdict("quelle est la capitale de la france", "La capitale de la France est Paris.") else {
-            Issue.record("an answer must be rejected in French too")
-            return
-        }
-    }
-
-    @Test func frenchCommentaryIsRejected() {
-        #expect(verdict("envoie le rapport", "Voici le texte : envoie le rapport.") != .accepted)
-    }
-
-    @Test func restylingMaySwapGrammarWordsButNotAddContent() {
-        // "vous" for "tu" is register; "pouvez" for "peux" is a new word form, and the guard
-        // stays strict about content words even when restyling.
-        #expect(verdict("tu peux m envoyer le rapport", "Pouvez-vous m'envoyer le rapport ?", restyled: true) == .inventedWords(1))
-        #expect(verdict("tu as le rapport", "Vous avez le rapport ?", restyled: true) == .accepted)
-        #expect(CleanupGuard.evaluate(
-            original: "I don't think we can make it", cleaned: "I do not think we can make it.",
-            language: .english, restyled: true
-        ) == .accepted)
-        guard case .inventedWords = CleanupGuard.evaluate(
-            original: "what is the capital of france", cleaned: "The capital of France is Paris.",
-            language: .english, restyled: true
-        ) else {
-            Issue.record("restyling must not let an answer through")
-            return
-        }
-    }
-
-    @Test func englishBehaviourIsUnchangedByDefault() {
-        #expect(CleanupGuard.evaluate(original: "send it to le bureau", cleaned: "Send it to le bureau.") == .accepted)
-    }
-}
-
-struct CleanupPromptTests {
-    @Test func frenchGetsFrenchInstructions() {
-        let text = CleanupPrompt.instructions(language: .french, style: nil, hasPlaceholders: false)
-        #expect(text.contains("Tu nettoies"))
-        #expect(!text.contains("Style"))
-        #expect(CleanupPrompt.prompt(for: "x", language: .french).hasPrefix("Nettoie"))
-    }
-
-    @Test func otherLanguagesAreToldToStayInTheirLanguage() {
-        let text = CleanupPrompt.instructions(language: .german, style: nil, hasPlaceholders: false)
-        #expect(text.contains("You clean up"))
-        #expect(text.contains("The transcript is in German"))
-        #expect(!CleanupPrompt.instructions(language: .english, style: nil, hasPlaceholders: false).contains("The transcript is in"))
-    }
-
-    @Test func styleAndPlaceholdersOnlyWhenAsked() {
-        let styled = CleanupPrompt.instructions(
-            language: .english, style: .init(style: .veryCasual, category: .personal), hasPlaceholders: true
-        )
-        #expect(styled.contains("very casual"))
-        #expect(styled.contains("personal message"))
-        #expect(styled.contains("⟦1⟧"))
-        let french = CleanupPrompt.instructions(
-            language: .french, style: .init(style: .formal, category: .email), hasPlaceholders: false
-        )
-        #expect(french.contains("un e-mail"))
-        #expect(french.contains("tutoiement"))
     }
 }

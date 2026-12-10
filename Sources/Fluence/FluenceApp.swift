@@ -477,9 +477,6 @@ private struct MenuContent: View {
                 Text(level.title).tag(level)
             }
         }
-        if settings.cleanupLevel.usesModel, let reason = FoundationModelFormatter.unavailableReason {
-            Text(reason).font(.caption)
-        }
         // MARK: end FLU-5 text
 
         Toggle("Formatage code & terminaux", isOn: $settings.appAwareStylesEnabled)

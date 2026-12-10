@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Tokens for the FLU-5 text features (cleanup levels, languages, styles, snippets,
+// Tokens for the FLU-5 text features (cleanup levels, languages, snippets,
 // auto-learn). Kept in an extension of `DS` beside the feature, like `DS.Library`, so the
 // shared design-system file isn't edited by two branches at once.
 extension DS {
@@ -9,8 +9,6 @@ extension DS {
         static let sheetWidth: CGFloat = 460
         /// Minimum height of the snippet text editor.
         static let editorMinHeight: CGFloat = 120
-        /// Width of the category column in the styles panel, so the keys line up.
-        static let categoryColumn: CGFloat = 132
         /// A snippet's expansion is previewed on this many lines in the list.
         static let previewLines = 2
         /// The kind tag column, matching the dictionary rows.

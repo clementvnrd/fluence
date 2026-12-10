@@ -6,7 +6,7 @@ import Testing
 struct TranscriptionRouteTests {
     private func line(
         local: ComparedEngine = .parakeet, cloud: CloudProvider? = nil, hasKey: Bool = false,
-        compareMode: Bool = false, cleanup: CleanupLevel = .medium
+        compareMode: Bool = false, cleanup: CleanupLevel = .light
     ) -> String {
         TranscriptionRoute.summary(local: local, cloud: cloud, hasKey: hasKey, compareMode: compareMode, cleanup: cleanup)
             .map { [$0.lead, $0.target].filter { !$0.isEmpty }.joined(separator: " ") }
@@ -29,7 +29,7 @@ struct TranscriptionRouteTests {
 
     @Test func preciseWithoutKeyStaysOnTheMacAndSaysSo() {
         #expect(line(cloud: .elevenLabs) == "Votre voix → Parakeet sur ce Mac · Aucune clé ElevenLabs · Correction sur ce Mac")
-        #expect(TranscriptionRoute.summary(local: .parakeet, cloud: .elevenLabs, hasKey: false, compareMode: false, cleanup: .medium)
+        #expect(TranscriptionRoute.summary(local: .parakeet, cloud: .elevenLabs, hasKey: false, compareMode: false, cleanup: .light)
             .allSatisfy { !$0.isCloud })
     }
 

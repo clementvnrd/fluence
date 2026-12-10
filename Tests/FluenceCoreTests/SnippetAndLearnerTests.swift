@@ -5,42 +5,14 @@ import Testing
 
 struct AppCategoryTests {
     @Test func nativeApps() {
-        #expect(AppCategory.classify(bundleID: "com.apple.MobileSMS", url: nil) == .personal)
-        #expect(AppCategory.classify(bundleID: "net.whatsapp.WhatsApp", url: nil) == .personal)
-        #expect(AppCategory.classify(bundleID: "com.tinyspeck.slackmacgap", url: nil) == .work)
-        #expect(AppCategory.classify(bundleID: "com.microsoft.teams2", url: nil) == .work)
-        #expect(AppCategory.classify(bundleID: "com.apple.mail", url: nil) == .email)
-        #expect(AppCategory.classify(bundleID: "com.microsoft.Outlook", url: nil) == .email)
-        #expect(AppCategory.classify(bundleID: "com.apple.TextEdit", url: nil) == .other)
-        #expect(AppCategory.classify(bundleID: nil, url: nil) == .other)
-    }
-
-    @Test func browsersGoByTheirFrontTab() {
-        let chrome = "com.google.Chrome"
-        #expect(AppCategory.classify(bundleID: chrome, url: "https://mail.google.com/mail/u/0/#inbox") == .email)
-        #expect(AppCategory.classify(bundleID: chrome, url: "https://outlook.live.com/mail/") == .email)
-        #expect(AppCategory.classify(bundleID: "com.apple.Safari", url: "https://acme.slack.com/client/T1/C2") == .work)
-        #expect(AppCategory.classify(bundleID: "com.apple.Safari", url: "https://teams.microsoft.com/v2/") == .work)
-        #expect(AppCategory.classify(bundleID: "company.thebrowser.Browser", url: "web.whatsapp.com") == .personal)
-        #expect(AppCategory.classify(bundleID: "org.mozilla.firefox", url: "https://www.messenger.com/t/1") == .personal)
-        #expect(AppCategory.classify(bundleID: chrome, url: "https://news.ycombinator.com") == .other)
-        #expect(AppCategory.classify(bundleID: chrome, url: nil) == .other)
-    }
-
-    @Test func aLookalikeHostIsNotTheRealThing() {
-        #expect(AppCategory.classify(host: "notslack.com") == .other)
-        #expect(AppCategory.classify(host: "slack.com.evil.example") == .other)
-    }
-
-    @Test func aUrlMeansNothingOutsideABrowser() {
-        #expect(AppCategory.classify(bundleID: "com.apple.TextEdit", url: "https://mail.google.com") == .other)
-    }
-
-    @Test func defaultStyles() {
-        #expect(AppCategory.personal.defaultStyle == .casual)
-        #expect(AppCategory.work.defaultStyle == .formal)
-        #expect(AppCategory.email.defaultStyle == .formal)
-        #expect(AppCategory.other.defaultStyle == .formal)
+        #expect(AppCategory.classify(bundleID: "com.apple.MobileSMS") == .personal)
+        #expect(AppCategory.classify(bundleID: "net.whatsapp.WhatsApp") == .personal)
+        #expect(AppCategory.classify(bundleID: "com.tinyspeck.slackmacgap") == .work)
+        #expect(AppCategory.classify(bundleID: "com.microsoft.teams2") == .work)
+        #expect(AppCategory.classify(bundleID: "com.apple.mail") == .email)
+        #expect(AppCategory.classify(bundleID: "com.microsoft.Outlook") == .email)
+        #expect(AppCategory.classify(bundleID: "com.apple.TextEdit") == .other)
+        #expect(AppCategory.classify(bundleID: nil) == .other)
     }
 }
 

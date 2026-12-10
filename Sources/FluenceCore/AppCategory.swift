@@ -1,63 +1,18 @@
 import Foundation
 
-/// The kind of place a dictation is going, which decides its writing style at level High.
-/// Wispr Flow's four categories.
+/// The kind of app a dictation is going into: in a chat app (personal or work) the final full
+/// stop is dropped (`InsertionContext`). The per-app writing styles that also read it went
+/// with level Élevé (FLU-158), and with them the reading of a browser's front tab.
 public enum AppCategory: String, CaseIterable, Sendable, Codable {
     case personal
     case work
     case email
     case other
 
-    public var displayName: String {
-        switch self {
-        case .personal: "Messages personnels"
-        case .work: "Messages pro"
-        case .email: "E-mail"
-        case .other: "Autres"
-        }
-    }
-
-    /// Casual among friends and family; formal everywhere a colleague or a stranger reads.
-    public var defaultStyle: WritingStyle { self == .personal ? .casual : .formal }
-
-    /// Classifies the frontmost app, and — for a browser — the page in its front tab.
-    ///
-    /// - Parameters:
-    ///   - bundleID: the frontmost application's bundle identifier.
-    ///   - url: the front tab's address when the app is a browser and it could be read.
-    ///     Only its host is looked at, and nothing here keeps or logs it.
-    public static func classify(bundleID: String?, url: String?) -> AppCategory {
+    /// Classifies the frontmost app by its bundle identifier.
+    public static func classify(bundleID: String?) -> AppCategory {
         guard let bundleID = bundleID?.lowercased() else { return .other }
-        if let category = apps[bundleID] { return category }
-        guard isBrowser(bundleID: bundleID), let url, let host = host(of: url) else { return .other }
-        return classify(host: host)
-    }
-
-    /// Whether the front tab's address is worth reading for this app. Nothing else's is.
-    public static func isBrowser(bundleID: String) -> Bool {
-        let bundleID = bundleID.lowercased()
-        // Web apps wrapped as standalone apps by Chrome/Edge/Safari ("Add to Dock") carry a
-        // generated bundle ID; their URL, when readable, still classifies them.
-        return browsers.contains(bundleID)
-            || bundleID.hasPrefix("com.google.chrome.app.")
-            || bundleID.hasPrefix("com.apple.safari.webapp")
-    }
-
-    /// The category of a web page from its host name.
-    public static func classify(host: String) -> AppCategory {
-        let host = host.lowercased()
-        for (suffix, category) in sites where host == suffix || host.hasSuffix("." + suffix) {
-            return category
-        }
-        return .other
-    }
-
-    /// The host of an address, tolerating one typed without a scheme.
-    static func host(of url: String) -> String? {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if let host = URLComponents(string: trimmed)?.host, !host.isEmpty { return host }
-        return URLComponents(string: "https://" + trimmed)?.host
+        return apps[bundleID] ?? .other
     }
 
     // MARK: - Tables
@@ -96,62 +51,4 @@ public enum AppCategory: String, CaseIterable, Sendable, Codable {
         "org.mozilla.thunderbird": .email,
         "com.hey.app.desktop": .email,
     ]
-
-    /// Browsers whose front tab decides. Lowercased bundle IDs.
-    static let browsers: Set<String> = [
-        "com.apple.safari", "com.apple.safaritechnologypreview",
-        "com.google.chrome", "com.google.chrome.beta", "com.google.chrome.dev", "com.google.chrome.canary",
-        "com.microsoft.edgemac", "com.microsoft.edgemac.beta", "com.microsoft.edgemac.dev",
-        "com.brave.browser", "com.brave.browser.beta", "company.thebrowser.browser", // Arc
-        "company.thebrowser.dia", "com.vivaldi.vivaldi", "com.operasoftware.opera",
-        "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "app.zen-browser.zen",
-        "org.chromium.chromium", "com.kagi.kagimacos",                               // Orion
-    ]
-
-    /// Web apps, by host suffix. The first match wins, so more specific hosts come first.
-    static let sites: [(String, AppCategory)] = [
-        ("mail.google.com", .email),
-        ("gmail.com", .email),
-        ("outlook.live.com", .email),
-        ("outlook.office.com", .email),
-        ("outlook.office365.com", .email),
-        ("mail.yahoo.com", .email),
-        ("mail.proton.me", .email),
-        ("app.fastmail.com", .email),
-        ("app.superhuman.com", .email),
-        ("app.hey.com", .email),
-        ("teams.microsoft.com", .work),
-        ("teams.live.com", .work),
-        ("slack.com", .work),
-        ("chat.google.com", .work),
-        ("web.whatsapp.com", .personal),
-        ("messenger.com", .personal),
-        ("web.telegram.org", .personal),
-        ("discord.com", .personal),
-        ("instagram.com", .personal),
-    ]
-}
-
-/// How a dictation reads at level High. Wispr Flow's styles.
-public enum WritingStyle: String, CaseIterable, Sendable, Codable {
-    case formal
-    case casual
-    case veryCasual
-
-    public var displayName: String {
-        switch self {
-        case .formal: "Formel"
-        case .casual: "Décontracté"
-        case .veryCasual: "Très décontracté"
-        }
-    }
-
-    /// One line describing the style, shown under the picker.
-    public var example: String {
-        switch self {
-        case .formal: "Full sentences, capitals and punctuation, no slang."
-        case .casual: "Natural and relaxed, contractions welcome, still properly punctuated."
-        case .veryCasual: "Lowercase, light punctuation, like a quick text."
-        }
-    }
 }
