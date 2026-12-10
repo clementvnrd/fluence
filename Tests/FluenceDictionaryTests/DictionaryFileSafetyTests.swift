@@ -75,23 +75,4 @@ struct DictionaryFileSafetyTests {
         #expect(TechLexicon.missing(from: rest, declined: declined).isEmpty)
         #expect(TechLexicon.missing(from: rest, declined: []).map(\.mergeKey) == [removed.mergeKey])
     }
-
-    // MARK: A5-10, A6-12, « Scanner un projet… »
-
-    @Test("a project scan proposes the folder, the package and its first 20 dependencies in order, minus what is known")
-    func projectVocabulary() throws {
-        let dependencies = (1...25).map { "\"dep-\(String(format: "%02d", $0))\": \"1.0\"" }.joined(separator: ", ")
-        let json = Data("{\"name\": \"@acme/portail\", \"dependencies\": {\"@scope/zod\": \"3\", \(dependencies)}}".utf8)
-        let found = ProjectVocabulary.candidates(folderName: "Projet", packageJSON: json, known: [.term("dep-03")])
-        #expect(found.first == "Projet")
-        #expect(found.dropFirst().first == "portail")
-        // Sorted, so two scans of the same folder agree; zod comes last and is cut.
-        #expect(Array(found.dropFirst(2)) == (1...20).map { String(format: "dep-%02d", $0) }.filter { $0 != "dep-03" })
-    }
-
-    @Test("names of two letters or fewer are not proposed, and nothing is proposed twice")
-    func projectVocabularyFilters() {
-        let json = Data("{\"name\": \"projet\", \"dependencies\": {\"ws\": \"1\"}}".utf8)
-        #expect(ProjectVocabulary.candidates(folderName: "Projet", packageJSON: json, known: []) == ["Projet"])
-    }
 }

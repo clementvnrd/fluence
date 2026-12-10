@@ -17,8 +17,6 @@ struct DictionaryPanel: View {
     @State private var editing: DictionaryEntry?
     @State private var isAdding = false
     @State private var isReviewingSuspects = false
-    /// What « Scanner un projet… » found, for the user to tick before anything is added.
-    @State private var scanned: [DictionaryEntry]?
 
     private var entries: [DictionaryEntry] { store.filtered(by: query) }
 
@@ -91,8 +89,6 @@ struct DictionaryPanel: View {
             ) {
                 retiredLexiconButton
                 lexiconButton
-                CapButton(title: "Scanner un projet…", systemImage: "folder.badge.plus") { scanFolder() }
-                    .help("Scanner un dossier de code pour en extraire le vocabulaire")
                 CapButton(title: "Ajouter", systemImage: "plus") { isAdding = true }
                     .keyboardShortcut("n", modifiers: .command)
             }
@@ -160,32 +156,11 @@ struct DictionaryPanel: View {
         .sheet(isPresented: $isReviewingSuspects) {
             EntryReview(title: "Termes appris par erreur", action: "Retirer", entries: suspects) { store.delete(ids: $0) }
         }
-        .sheet(isPresented: Binding(get: { scanned != nil }, set: { if !$0 { scanned = nil } })) {
-            let found = scanned ?? []
-            EntryReview(title: "Termes du projet", action: "Ajouter", entries: found) { chosen in
-                store.add(contentsOf: found.filter { chosen.contains($0.id) })
-            }
-        }
         .sheet(item: $editing) { entry in
             DictionaryEditor(entry: entry) { edited in
                 store.update(edited)
             }
         }
-    }
-
-    private func scanFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Scanner"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        // Shown before anything is added (FLU-138): a folder's name can be a client's.
-        scanned = ProjectVocabulary.candidates(
-            folderName: url.lastPathComponent,
-            packageJSON: try? Data(contentsOf: url.appendingPathComponent("package.json")),
-            known: store.entries
-        ).map(DictionaryEntry.term)
     }
 }
 
