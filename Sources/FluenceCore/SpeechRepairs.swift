@@ -74,42 +74,207 @@ public enum SpeechRepairs {
             result = String(result[scratch.upperBound...])
                 .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",.;:")))
         }
-        return reviseSameKind(result)
+        return restarts(selfCorrections(result))
     }
 
-    private static let revision = try? NSRegularExpression(
-        pattern: #"(?i)\b([\p{L}0-9_]+)\s*(?:,\s*actually|,\s*en fait|\s+no wait|\s+make that|\s+i meant|\s+or actually|\s+non attends|\s+ou plutôt|\s+je voulais dire)\s+([\p{L}0-9_]+)\b"#
+    /// How much a self-correction cue proves on its own.
+    enum Cue {
+        /// Ordinary words most of the time: « en fait », « enfin », "actually".
+        case weak
+        /// « ou plutôt »: as weak, but a corrected amount may go on (« quatre, ou plutôt cinq personnes »).
+        case rather
+        /// Said to correct: « ah non », « pardon », « non attends », « je veux dire », « , non, ».
+        case strong
+
+        init(_ cue: String) {
+            switch cue {
+            case "en fait", "enfin", "actually": self = .weak
+            case "ou plutôt", "or actually": self = .rather
+            default: self = .strong
+            }
+        }
+    }
+
+    private static let cues = try? NSRegularExpression(
+        pattern: #"(?i)(?<![\p{L}0-9_'’-])(?:ah non en fait|non en fait|ah non|euh non|enfin non|non pardon|non attends?|je veux dire|je voulais dire|ou plutôt|en fait|enfin|pardon|non|no wait|make that|i meant|or actually|actually)(?![\p{L}0-9_'’-])"#
     )
 
-    /// "mardi, en fait mercredi" → "mercredi", but only when both words are the same kind of
-    /// thing — two numbers, two days, two months, two names. These cues are ordinary French
-    /// and English the rest of the time: "c'était facile, en fait c'est compliqué" and "je
-    /// voulais dire que…" are not corrections, and replacing the word before the cue there
-    /// deleted what was said (FLU-27, measured in 8 clips out of 8).
-    static func reviseSameKind(_ text: String) -> String {
-        guard let revision else { return text }
+    /// The pause a restart leaves: a comma or an ellipsis, maybe with a filler.
+    private static let pause = try? NSRegularExpression(
+        pattern: #"(?i)\s*(?:,|\.\.\.|…)\s*(?:(?:euh|heu|hum)\s*,?\s*)?"#
+    )
+
+    /// « mardi, en fait mercredi » → « mercredi », « 14h ah non en fait 13h30 » → « 13h30 »,
+    /// « à Thomas, euh non, à Sophie » → « à Sophie ». The cues are ordinary French and English
+    /// the rest of the time (« c'était facile, en fait c'est compliqué », « enfin bref »,
+    /// « pardon de te déranger »), and replacing what came before them there deleted what was
+    /// said (FLU-27, FLU-124): the correction must be the same kind of word, or open with the
+    /// words of what it replaces (FLU-158).
+    static func selfCorrections(_ text: String) -> String {
+        guard let cues else { return text }
         var result = text
-        let matches = revision.matches(in: result, range: NSRange(result.startIndex..., in: result))
-        for match in matches.reversed() {
-            guard let whole = Range(match.range, in: result),
-                  let old = Range(match.range(at: 1), in: result),
-                  let new = Range(match.range(at: 2), in: result)
-            else { continue }
-            let startsSentence = result[..<old.lowerBound]
-                .last(where: { !$0.isWhitespace })
-                .map { ".!?\n".contains($0) } ?? true
-            guard let kind = RevisionKind(String(result[old]), startsSentence: startsSentence),
-                  kind == RevisionKind(String(result[new]), startsSentence: false)
-            else { continue }
-            // A question asks, it does not correct: « Slack ou plutôt Teams pour le client ? »
-            if result[whole.upperBound...].first(where: { ".!?\n".contains($0) }) == "?" { continue }
-            // A sentence goes on from a number or a name (« trois, en fait deux sont cassés »,
-            // « Paul, en fait Marie l'a vu »); a correction ends there, or with a unit (FLU-124).
-            if kind == .number || kind == .name, !endsCorrection(result[whole.upperBound...]) { continue }
-            result.replaceSubrange(whole, with: String(result[new]))
+        var passes = 0
+        scan: while passes < 8 {
+            passes += 1
+            for match in cues.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+                guard let range = Range(match.range, in: result) else { continue }
+                let said = result[range].lowercased()
+                let cue = Cue(said)
+                var head = result[..<range.lowerBound]
+                while head.last?.isWhitespace == true { head = head.dropLast() }
+                let commaBefore = head.last == ","
+                var tail = result[range.upperBound...].drop(while: \.isWhitespace)
+                let commaAfter = tail.first == ","
+                if commaAfter { tail = tail.dropFirst().drop(while: \.isWhitespace) }
+                // Ordinary words need the engine's pause before them, « non » one on each side.
+                if cue == .weak || said == "non" || said == "pardon", !commaBefore { continue }
+                if said == "non", !commaAfter { continue }
+                // « pardon de te déranger », « pardon pour le retard ».
+                if said == "pardon", let next = words(in: tail).first.map(key),
+                   ["de", "pour", "si"].contains(next) || next.hasPrefix("d'") { continue }
+                // A question asks, it does not correct: « Slack ou plutôt Teams pour le client ? »
+                if tail.first(where: { ".!?\n".contains($0) }) == "?" { continue }
+                if let repaired = repair(result, head: head.dropLast(commaBefore ? 1 : 0), tail: tail, cue: cue) {
+                    result = repaired
+                    continue scan
+                }
+            }
+            break
         }
         return result
     }
+
+    /// « Je vais, je vais lui écrire » → « je vais lui écrire », « J'ai parlé à, j'ai écrit à la
+    /// banque » → « j'ai écrit à la banque »: a clause cut off at a pause and said again. Only
+    /// its end said again, or a clause cut off on a word no clause ends on: « je viens, je
+    /// vois » and an aside (« je pense à, je ne sais pas, plein de choses ») are speech.
+    static func restarts(_ text: String) -> String {
+        guard let pause else { return text }
+        var result = text
+        var passes = 0
+        scan: while passes < 8 {
+            passes += 1
+            for match in pause.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+                guard let range = Range(match.range, in: result),
+                      let repaired = repair(result, head: result[..<range.lowerBound], tail: result[range.upperBound...], cue: nil)
+                else { continue }
+                result = repaired
+                continue scan
+            }
+            break
+        }
+        return result
+    }
+
+    /// `text` with the end of `head` replaced by `tail`, when `tail` corrects it (`cue`) or
+    /// starts it again (no cue); nil when it does neither.
+    private static func repair(_ text: String, head: Substring, tail: Substring, cue: Cue?) -> String? {
+        let marks = ",;:.!?…\n"
+        let old = words(in: head[(head.lastIndex(where: { marks.contains($0) }).map(head.index(after:)) ?? head.startIndex)...])
+        let new = words(in: tail.prefix { !marks.contains($0) })
+        guard let last = old.last, let first = new.first else { return nil }
+        func same(_ a: Substring, _ b: Substring) -> Bool { key(a) == key(b) }
+        /// From `word` on, `tail` instead; a repeated first word keeps the case of the one it replaces.
+        func replaced(from word: Substring) -> String {
+            var rest = String(tail)
+            if same(word, first), let initial = word.first { rest = String(initial) + rest.dropFirst() }
+            return String(text[..<word.startIndex]) + rest
+        }
+
+        guard let cue else {
+            // The end of the clause said again: « je vais, je vais lui… », « que le, le pipeline ».
+            for k in stride(from: min(4, old.count, new.count - 1), through: 1, by: -1)
+            where zip(old.suffix(k), new.prefix(k)).allSatisfy({ same($0.0, $0.1) }) && (k > 1 || dangling.contains(key(last))) {
+                return replaced(from: old[old.count - k])
+            }
+            // A clause cut off on a word no clause ends on, said again and taken further.
+            if old.count <= 5, same(old[0], first), dangling.contains(key(last)), new.count >= old.count + 2 {
+                return replaced(from: old[0])
+            }
+            return nil
+        }
+
+        // The same kind of word: « 14h ah non en fait 13h30 », « le 12, non attends, le 15 mars ».
+        let opener = old.count > 1 && new.count > 1 && same(old[old.count - 2], first)
+        let at = opener ? 1 : 0
+        let startsSentence = !opener && (text[..<last.startIndex].last(where: { !$0.isWhitespace })
+            .map { ".!?\n".contains($0) } ?? true)
+        let pair = at + 1 < new.count ? "\(key(new[at]))-\(key(new[at + 1]))" : ""
+        let newKind = RevisionKind.weekdays.contains(pair) ? .weekday : RevisionKind(String(new[at]), startsSentence: false)
+        if let kind = RevisionKind(String(last), startsSentence: startsSentence), kind == newKind {
+            // A sentence goes on from a name, and after « en fait » from anything (« Paul, en fait
+            // Marie l'a vu », « trois, en fait deux sont cassés »); a correction ends there, or
+            // with a unit (FLU-124).
+            if kind != .name && cue != .weak || endsCorrection(text[new[at].endIndex...]) {
+                return replaced(from: opener ? old[old.count - 2] : last)
+            }
+        }
+        // An amount and its noun: « 3 bugs, en fait 4 » → « 4 bugs », « 14 h ah non 13 h 30 ».
+        if old.count > 1, RevisionKind(String(old[old.count - 2]), startsSentence: false) == .number,
+           RevisionKind(String(last), startsSentence: false) != .number,
+           RevisionKind(String(first), startsSentence: false) == .number {
+            let amount = old[old.count - 2]
+            let rest = text[first.endIndex...]
+            if rest.first(where: { $0 != " " }).map({ marks.contains($0) }) ?? true {
+                return String(text[..<amount.startIndex]) + first + text[amount.endIndex..<last.endIndex] + rest
+            }
+            if units.contains(key(last)), cue != .weak || endsCorrection(rest) {
+                return replaced(from: amount)
+            }
+        }
+        // The correction opens like what it replaces: « à Thomas, non, à Sophie », « dans le
+        // dossier projets, enfin dans le dossier archives », « on pourrait, non, on doit ».
+        guard let index = old.lastIndex(where: { same($0, first) }) else { return nil }
+        let common = zip(old[index...], new).prefix { same($0.0, $0.1) }.count
+        let anchored = anchors.contains(key(first)) && old.count - index <= 6 && common >= (cue == .strong ? 1 : 2)
+        let restarted = index == 0 && old.count <= 5
+            && (cue == .strong || dangling.contains(key(last)) && new.count >= old.count + 2)
+        return anchored || restarted ? replaced(from: old[index]) : nil
+    }
+
+    /// The words of `text`, apostrophes and hyphens inside a word kept (« l'équipe », « 13h30 »,
+    /// « après-demain »).
+    static func words(in text: Substring) -> [Substring] {
+        var words: [Substring] = []
+        var start: String.Index?
+        var index = text.startIndex
+        while index < text.endIndex {
+            let character = text[index]
+            let next = text.index(after: index)
+            let joins = start != nil && "'’-".contains(character) && next < text.endIndex
+                && (text[next].isLetter || text[next].isNumber)
+            if character.isLetter || character.isNumber || character == "_" || joins {
+                if start == nil { start = index }
+            } else if let begun = start {
+                words.append(text[begun..<index])
+                start = nil
+            }
+            index = next
+        }
+        if let begun = start { words.append(text[begun...]) }
+        return words
+    }
+
+    private static func key(_ word: Substring) -> String {
+        word.lowercased().replacingOccurrences(of: "’", with: "'")
+    }
+
+    /// Words a corrected phrase opens with: prepositions and determiners.
+    private static let anchors: Set<String> = [
+        "à", "au", "aux", "en", "dans", "sur", "sous", "pour", "par", "avec", "chez", "vers", "de", "du",
+        "des", "entre", "avant", "après", "depuis", "pendant", "le", "la", "les", "un", "une", "ce", "cet",
+        "cette", "ces", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "notre", "votre",
+        "nos", "vos", "leur", "leurs", "to", "at", "on", "in", "for", "with", "the",
+    ]
+
+    /// French words no clause ends on: cut off there, it was started again. « nous » and
+    /// « vous » are left out: « Nous, nous sommes prêts ».
+    private static let dangling: Set<String> = [
+        "le", "la", "les", "un", "une", "des", "du", "de", "au", "aux", "à", "en", "dans", "sur", "pour",
+        "par", "avec", "chez", "vers", "que", "qui", "je", "tu", "il", "elle", "on", "ils", "elles", "ce",
+        "cette", "ces", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "notre", "votre",
+        "nos", "vos", "et", "ou", "mais", "si", "ne",
+    ]
 
     /// Units a corrected amount may carry: « 300 non attends 400 euros ».
     static let units: Set<String> = [
@@ -148,6 +313,8 @@ public enum SpeechRepairs {
         static let weekdays: Set<String> = [
             "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
             "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+            // Days said relative to today: « demain, ah non, après-demain ».
+            "aujourd'hui", "demain", "après-demain", "hier", "avant-hier", "today", "tomorrow", "yesterday",
         ]
         static let months: Set<String> = [
             "janvier", "février", "fevrier", "mars", "avril", "mai", "juin", "juillet", "août",
