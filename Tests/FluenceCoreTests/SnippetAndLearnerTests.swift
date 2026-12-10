@@ -205,6 +205,49 @@ struct EditLearnerTests {
         #expect(EditLearner.proposals(inserted: "Je vais l'intégrer demain.", edited: "Je vais WhatsApp demain.").isEmpty)
     }
 
+    /// FLU-158: most of the words Clément fixes have no capital (« pouche » → « push »).
+    @Test func aLowercaseWordFixIsProposedAsACorrection() {
+        let cases: [(String, String, EditLearner.Proposal)] = [
+            ("Il faut pouche la branche.", "Il faut push la branche.", .init(heard: "pouche", written: "push")),
+            ("On mèrdge demain.", "On merge demain.", .init(heard: "mèrdge", written: "merge")),
+            ("Fais le comite ce soir.", "Fais le commit ce soir.", .init(heard: "comite", written: "commit")),
+            // The unchanged « request » anchors the diff: the rule is the changed word.
+            ("Ouvre une poule request.", "Ouvre une pull request.", .init(heard: "poule", written: "pull")),
+            ("pouche", "push", .init(heard: "pouche", written: "push")),
+        ]
+        for (inserted, edited, expected) in cases {
+            let proposals = EditLearner.proposals(inserted: inserted, edited: edited)
+            #expect(proposals == [expected], "\(inserted)")
+            #expect(proposals.first?.isCorrection == true, "\(inserted)")
+        }
+    }
+
+    @Test func aLowercaseFixOfAnEverydayWordOrOfGrammarTeachesNothing() {
+        let cases: [(String, String)] = [
+            ("Je vois le maison.", "Je vois la maison."),
+            ("J'ai pris mais clés.", "J'ai pris mes clés."),
+            ("Il et parti.", "Il est parti."),
+            ("On passe par cloud demain.", "On passe par claude demain."),   // « cloud » is everyday
+            ("Je vais mangé demain.", "Je vais manger demain."),
+            ("Les test passent.", "Les tests passent."),
+            ("Il est deja la.", "Il est déjà là."),                          // accents only
+            ("On va pu ce soir.", "On va push ce soir."),                     // would be a plain term
+        ]
+        for (inserted, edited) in cases {
+            #expect(EditLearner.proposals(inserted: inserted, edited: edited).isEmpty, "\(inserted)")
+        }
+    }
+
+    @Test func differsOnlyByAFrenchEnding() {
+        #expect(EditLearner.differsOnlyByEnding("mangé", "manger"))
+        #expect(EditLearner.differsOnlyByEnding("mangeait", "manger"))
+        #expect(EditLearner.differsOnlyByEnding("test", "tests"))
+        #expect(EditLearner.differsOnlyByEnding("arrivée", "arrivés"))
+        #expect(!EditLearner.differsOnlyByEnding("pouche", "push"))
+        #expect(!EditLearner.differsOnlyByEnding("mèrdge", "merge"))
+        #expect(!EditLearner.differsOnlyByEnding("comite", "commit"))
+    }
+
     @Test func theHeardSideIsAtMostThreeWords() {
         #expect(EditLearner.proposals(inserted: "We will use a b c d for the next release.",
                                       edited: "We will use Abcd for the next release.").isEmpty)
