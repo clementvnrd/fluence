@@ -7,10 +7,7 @@ import Foundation
 ///    it cannot be wrong about *who is who*: exactly one remote voice and exactly one
 ///    remote participant. A name is never given to several voices: with more voices than
 ///    one, the window names nobody by itself (FLU-33).
-/// 2. **Voice prints** (opt-in) — Hungarian assignment on cosine similarity, restricted by
-///    the caller to the allowed names (calendar attendees). Pairs below
-///    `minimumSimilarity` are left unnamed.
-/// 3. **Elimination** — when exactly one voice is still unnamed and exactly one candidate
+/// 2. **Elimination** — when exactly one voice is still unnamed and exactly one candidate
 ///    is still unused: first among the window participants (only when the window's list
 ///    looked complete, FLU-33, and lists as many remote people as there are voices), then
 ///    among the calendar attendees.
@@ -20,8 +17,6 @@ import Foundation
 /// named here: the window and the calendar list the call, not the room. Names are compared
 /// case- and diacritic-insensitively.
 public enum SpeakerNaming {
-    public static let minimumSimilarity = 0.55
-
     public struct Candidates: Sendable {
         /// Remote display names read from the meeting window, the user excluded.
         public var windowParticipants: [String]
@@ -29,20 +24,11 @@ public enum SpeakerNaming {
         public var windowListComplete: Bool
         /// Calendar attendees, the user excluded.
         public var attendees: [String]
-        /// Speaker id → candidate name → cosine similarity of the voice to the enrolled
-        /// print. Already restricted to the names the caller allows.
-        public var voicePrintSimilarity: [String: [String: Double]]
 
-        public init(
-            windowParticipants: [String] = [],
-            windowListComplete: Bool = false,
-            attendees: [String] = [],
-            voicePrintSimilarity: [String: [String: Double]] = [:]
-        ) {
+        public init(windowParticipants: [String] = [], windowListComplete: Bool = false, attendees: [String] = []) {
             self.windowParticipants = windowParticipants
             self.windowListComplete = windowListComplete
             self.attendees = attendees
-            self.voicePrintSimilarity = voicePrintSimilarity
         }
     }
 
@@ -70,22 +56,7 @@ public enum SpeakerNaming {
             give(window[0], to: remote[0], source: .meetingWindow)
         }
 
-        // 2. Voice prints.
-        let unnamed = remote.filter(isUnnamed)
-        let printNames = unique(candidates.voicePrintSimilarity.values.flatMap(\.keys).sorted())
-            .filter { !taken.contains(key($0)) }
-        if !unnamed.isEmpty, !printNames.isEmpty {
-            let similarity = unnamed.map { index in
-                printNames.map { candidates.voicePrintSimilarity[result[index].id]?[$0] ?? -1 }
-            }
-            let assignment = Hungarian.assign(similarity.map { $0.map { 1 - $0 } })
-            for (row, column) in assignment.enumerated() {
-                guard let column, similarity[row][column] >= minimumSimilarity else { continue }
-                give(printNames[column], to: unnamed[row], source: .voicePrint)
-            }
-        }
-
-        // 3. Elimination.
+        // 2. Elimination.
         let stillUnnamed = remote.filter(isUnnamed)
         if stillUnnamed.count == 1 {
             let unusedWindow = window.filter { !taken.contains(key($0)) }

@@ -110,7 +110,6 @@ enum DiagnosticExport {
             ("notetaker.detectMeetings", flag(notetaker.detectMeetings)),
             ("notetaker.autoRecordSeconds", String(notetaker.autoRecordSeconds)),
             ("notetaker.keepAudioByDefault", flag(notetaker.keepAudioByDefault)),
-            ("notetaker.voicePrints", flag(notetaker.voicePrintsEnabled)),
             ("notetaker.readNamesFromMeetingWindow", flag(notetaker.readNamesFromMeetingWindow)),
             ("notetaker.useCalendar", flag(notetaker.useCalendar)),
             ("notetaker.retentionDays", notetaker.retentionDays.map(String.init) ?? "keep"),

@@ -304,7 +304,6 @@ private struct MeetingHeader: View {
         var parts: [String] = []
         if sources.contains(.meetingWindow) { parts.append(appName.map { "de \($0)" } ?? "de l'appel") }
         if sources.contains(.calendar) { parts.append("de l'agenda") }
-        if sources.contains(.voicePrint) { parts.append("des empreintes vocales") }
         guard !parts.isEmpty else { return nil }
         return "Noms repris " + parts.joined(separator: " et ")
     }

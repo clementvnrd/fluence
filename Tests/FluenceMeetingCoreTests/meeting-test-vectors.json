@@ -198,57 +198,49 @@
     {
       "name": "one remote voice and one participant in the meeting window",
       "speakers": [ { "id": "me" }, { "id": "S1" } ],
-      "windowParticipants": ["Ada Lovelace"], "attendees": [], "voicePrintSimilarity": {},
+      "windowParticipants": ["Ada Lovelace"], "attendees": [],
       "expected": [ { "id": "me" }, { "id": "S1", "name": "Ada Lovelace", "nameSource": "meetingWindow" } ]
     },
     {
       "name": "a name the user typed is never overwritten or reused; the window fills the last voice by elimination",
       "speakers": [ { "id": "me" }, { "id": "S1", "name": "Grace", "nameSource": "user" }, { "id": "S2" } ],
-      "windowParticipants": ["grace", "Alan Turing"], "windowComplete": true, "attendees": [], "voicePrintSimilarity": {},
+      "windowParticipants": ["grace", "Alan Turing"], "windowComplete": true, "attendees": [],
       "expected": [ { "id": "me" }, { "id": "S1", "name": "Grace", "nameSource": "user" }, { "id": "S2", "name": "Alan Turing", "nameSource": "meetingWindow" } ]
     },
     {
       "name": "a window list that may be partial never names a voice by elimination",
       "speakers": [ { "id": "me" }, { "id": "S1", "name": "Grace", "nameSource": "user" }, { "id": "S2" } ],
-      "windowParticipants": ["grace", "Alan Turing"], "windowComplete": false, "attendees": [], "voicePrintSimilarity": {},
+      "windowParticipants": ["grace", "Alan Turing"], "windowComplete": false, "attendees": [],
       "expected": [ { "id": "me" }, { "id": "S1", "name": "Grace", "nameSource": "user" }, { "id": "S2" } ]
     },
     {
       "name": "four voices and one name in the window: no voice gets it",
       "speakers": [ { "id": "me" }, { "id": "S1" }, { "id": "S2" }, { "id": "S3" }, { "id": "S4" } ],
-      "windowParticipants": ["Ada Lovelace"], "attendees": [], "voicePrintSimilarity": {},
+      "windowParticipants": ["Ada Lovelace"], "attendees": [],
       "expected": [ { "id": "me" }, { "id": "S1" }, { "id": "S2" }, { "id": "S3" }, { "id": "S4" } ]
     },
     {
       "name": "two voices and the two names of a complete list, nothing else: who is who stays open",
       "speakers": [ { "id": "me" }, { "id": "S1" }, { "id": "S2" } ],
-      "windowParticipants": ["Ada Lovelace", "Alan Turing"], "windowComplete": true, "attendees": [], "voicePrintSimilarity": {},
+      "windowParticipants": ["Ada Lovelace", "Alan Turing"], "windowComplete": true, "attendees": [],
       "expected": [ { "id": "me" }, { "id": "S1" }, { "id": "S2" } ]
     },
     {
       "name": "someone in the room is never named from the call window or the calendar (FLU-33)",
       "speakers": [ { "id": "me" }, { "id": "R1" }, { "id": "S1" } ],
-      "windowParticipants": ["Ada Lovelace"], "attendees": ["Ada Lovelace", "Bob"], "voicePrintSimilarity": {},
+      "windowParticipants": ["Ada Lovelace"], "attendees": ["Ada Lovelace", "Bob"],
       "expected": [ { "id": "me" }, { "id": "R1" }, { "id": "S1", "name": "Ada Lovelace", "nameSource": "meetingWindow" } ]
-    },
-    {
-      "name": "voice prints use a global assignment, not greedy best-first",
-      "speakers": [ { "id": "S1" }, { "id": "S2" } ],
-      "windowParticipants": [], "attendees": ["Ada", "Bob"],
-      "voicePrintSimilarity": { "S1": { "Ada": 0.80, "Bob": 0.75 }, "S2": { "Ada": 0.78, "Bob": 0.40 } },
-      "expected": [ { "id": "S1", "name": "Bob", "nameSource": "voicePrint" }, { "id": "S2", "name": "Ada", "nameSource": "voicePrint" } ]
     },
     {
       "name": "the last attendee goes to the last unnamed voice",
       "speakers": [ { "id": "me" }, { "id": "S1", "name": "Ada", "nameSource": "user" }, { "id": "S2" } ],
-      "windowParticipants": [], "attendees": ["Ada", "Bob"], "voicePrintSimilarity": {},
+      "windowParticipants": [], "attendees": ["Ada", "Bob"],
       "expected": [ { "id": "me" }, { "id": "S1", "name": "Ada", "nameSource": "user" }, { "id": "S2", "name": "Bob", "nameSource": "calendar" } ]
     },
     {
-      "name": "a weak voice match and two possible attendees leave the voice unnamed",
+      "name": "one voice and two possible attendees leave the voice unnamed",
       "speakers": [ { "id": "S1" } ],
       "windowParticipants": [], "attendees": ["Ada", "Bob"],
-      "voicePrintSimilarity": { "S1": { "Ada": 0.40 } },
       "expected": [ { "id": "S1" } ]
     }
   ]

@@ -28,8 +28,6 @@ public enum NameSource: String, Codable, Sendable {
     case user
     /// Read from the meeting app's window (Zoom, Teams, Meet display names).
     case meetingWindow
-    /// Matched against an enrolled voice print (opt-in).
-    case voicePrint
     /// The only remaining calendar attendee, by elimination.
     case calendar
 }

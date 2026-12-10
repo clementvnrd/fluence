@@ -136,8 +136,6 @@ final class MeetingController {
         detector.onDetected = { [weak self] detected in self?.offer(detected) ?? false }
         detector.start()
         observeLockAndSleep()
-        observeVoicePrintSetting()
-        VoicePrintStore.shared.removeCandidates()
         Task { await recoverInterruptedMeetings() }
     }
 
@@ -465,14 +463,14 @@ final class MeetingController {
             // that cannot wait for it loses nothing (FLU-54).
             try? Self.saveKeepingEdits(meeting)
 
-            let (finalized, voices, cloudFallback) = await Self.finalPass(
+            let (finalized, cloudFallback) = await Self.finalPass(
                 meeting,
                 spool: session.systemSpoolURL,
                 micSpool: MeetingAudioSpool.url(in: session.directory, source: .microphone),
                 key: session.key,
                 windowRoster: session.roster
             )
-            let completion = Self.complete((finalized, voices), directory: session.directory)
+            let completion = Self.complete(finalized, directory: session.directory)
 
             // A new meeting may be recording by now: only this one's traces are cleared.
             if self.session === session {
@@ -551,7 +549,7 @@ final class MeetingController {
         micSpool: URL?,
         key: SymmetricKey?,
         windowRoster: ParticipantRoster
-    ) async -> (Meeting, [String: [Float]], CloudError?) {
+    ) async -> (Meeting, CloudError?) {
         // FLU-33: the mic is diarized only behind the hidden setting, and only if its spool is there.
         let roomSpool = micSpool.flatMap { url in
             NotetakerSettings.shared.diarizeMicrophone && FileManager.default.fileExists(atPath: url.path) ? url : nil
@@ -566,7 +564,7 @@ final class MeetingController {
             cloud: MeetingCloud.request(meeting)
         )
         let output = await Task.detached(priority: .utility) { await MeetingFinalizer.attribute(input) }.value
-        return (MeetingFinalizer.name(output, window: windowRoster), output.voices, output.cloudFallback)
+        return (MeetingFinalizer.name(output, window: windowRoster), output.cloudFallback)
     }
 
     enum Completion {
@@ -583,9 +581,7 @@ final class MeetingController {
     /// save keeps everything; FLU-54: so does speech still untranscribed). Recovery takes
     /// what was kept up at the next launch. `MeetingCompletion` decides.
     @discardableResult
-    private static func complete(_ result: (Meeting, [String: [Float]]), directory: URL) -> Completion {
-        // The voices are not kept: nothing enrols one yet (FLU-27, see `VoicePrintStore`).
-        let (meeting, _) = result
+    private static func complete(_ meeting: Meeting, directory: URL) -> Completion {
         var saved = true
         do {
             guard try saveKeepingEdits(meeting) else { return .done }
@@ -720,7 +716,7 @@ final class MeetingController {
                     (meeting.segments.map(\.end) + (meeting.untranscribed ?? []).map(\.end)).max() ?? 0
                 )
                 let spool = MeetingAudioSpool.url(in: directory, source: .system)
-                let (finalized, voices, _) = await Self.finalPass(
+                let (finalized, _) = await Self.finalPass(
                     meeting,
                     spool: FileManager.default.fileExists(atPath: spool.path) ? spool : nil,
                     micSpool: MeetingAudioSpool.url(in: directory, source: .microphone),
@@ -729,7 +725,7 @@ final class MeetingController {
                 )
                 // A3-9: names and merges the user gave stay with the voices, whatever their new labels.
                 let carried = SpeakerAssignment.carryOver(from: meeting, into: finalized)
-                if Self.complete((carried, voices), directory: directory) == .done {
+                if Self.complete(carried, directory: directory) == .done {
                     Log.app.info("recovered an interrupted meeting")
                     Diagnostics.recovery("meeting.recovered")
                 }
@@ -795,18 +791,6 @@ final class MeetingController {
         guard sleepAssertion != 0 else { return }
         IOPMAssertionRelease(sleepAssertion)
         sleepAssertion = 0
-    }
-
-    /// Turning voice prints off deletes every print (decision FLU-9 #3).
-    private func observeVoicePrintSetting() {
-        withObservationTracking {
-            _ = NotetakerSettings.shared.voicePrintsEnabled
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                if !NotetakerSettings.shared.voicePrintsEnabled { VoicePrintStore.shared.deleteAll() }
-                self?.observeVoicePrintSetting()
-            }
-        }
     }
 
     // MARK: - Development preview

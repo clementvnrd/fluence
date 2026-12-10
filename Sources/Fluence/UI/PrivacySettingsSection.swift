@@ -3,7 +3,7 @@ import FluenceNotesCore
 import SwiftUI
 
 /// Réglages ▸ Confidentialité (FLU-12, mock-up 09): what Fluence keeps, for how long, the
-/// voice prints, the permissions, and *Tout effacer*.
+/// permissions, and *Tout effacer*.
 struct PrivacySettingsSection: View {
     @Bindable var controller: DictationController
     @Bindable var model: MeetingSettingsModel
@@ -63,20 +63,6 @@ struct PrivacySettingsSection: View {
             }
         }
 
-        // A3-8: nothing enrols a print yet; the row is only there to turn an old « on » off.
-        if notetaker.voicePrintsEnabled {
-            SectionCard {
-                SettingsRow(
-                    systemImage: "person.wave.2",
-                    title: "Empreintes vocales",
-                    subtitle: "Donnée biométrique · prévenez les personnes concernées",
-                    info: "Pour reconnaître vos interlocuteurs d'une réunion à l'autre, Fluence peut mémoriser la signature de leur voix. C'est une donnée biométrique : elle n'est créée que si vous l'activez, reste sur ce Mac, et s'efface ici à tout moment. Prévenez les personnes concernées."
-                ) {
-                    RowToggle(isOn: Binding(get: { notetaker.voicePrintsEnabled }, set: { model.setVoicePrints($0) }))
-                }
-            }
-        }
-
         SectionCard {
             SettingsRow(systemImage: "mic.fill", title: "Micro") {
                 if hasMicrophone {
@@ -121,7 +107,7 @@ struct PrivacySettingsSection: View {
             SettingsRow(
                 systemImage: "trash",
                 title: "Tout effacer",
-                subtitle: "Dictées, réunions, notes, audio et empreintes · irréversible",
+                subtitle: "Dictées, réunions, notes et audio · irréversible",
                 iconTint: DS.Color.destructive
             ) {
                 DestructiveButton(title: "Tout effacer…") { isConfirmingEraseAll = true }
@@ -140,8 +126,8 @@ struct PrivacySettingsSection: View {
             Button("Tout effacer", role: .destructive) { eraseAll() }
             Button("Annuler", role: .cancel) {}
         } message: {
-            Text("L'historique des dictées, chaque réunion avec ses notes, sa transcription et son audio, et toutes les "
-                + "empreintes vocales sont supprimés de ce Mac. Le dictionnaire, les snippets et les réglages sont gardés. "
+            Text("L'historique des dictées et chaque réunion avec ses notes, sa transcription et son audio "
+                + "sont supprimés de ce Mac. Le dictionnaire, les snippets et les réglages sont gardés. "
                 + "Cette action est irréversible." + model.liveMeetingNote)
         }
         .confirmationDialog(
@@ -160,16 +146,6 @@ struct PrivacySettingsSection: View {
             Text(model.pendingRetentionCount > 1
                 ? "\(model.pendingRetentionCount) réunions sont plus anciennes et seront supprimées maintenant, avec leurs notes et transcriptions. Cette action est irréversible."
                 : "1 réunion est plus ancienne et sera supprimée maintenant, avec ses notes et sa transcription. Cette action est irréversible.")
-        }
-        .confirmationDialog(
-            "Désactiver les empreintes vocales ?",
-            isPresented: $model.isConfirmingVoicePrintsOff,
-            titleVisibility: .visible
-        ) {
-            Button("Désactiver et supprimer les empreintes vocales", role: .destructive) { model.turnVoicePrintsOff() }
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text("Toutes les empreintes vocales enregistrées sont supprimées. Les noms déjà présents dans vos réunions sont conservés.")
         }
     }
 
@@ -214,12 +190,13 @@ struct PrivacySettingsSection: View {
         model.retention == nil ? "Actuellement \(notetaker.retentionDays ?? 0) jours" : nil
     }
 
-    /// Dictations, meetings (notes, transcripts, audio) and voice prints. Not the
-    /// dictionary, the snippets or the settings: those are things the user made, not records.
+    /// Dictations and meetings (notes, transcripts, audio). Not the dictionary, the snippets
+    /// or the settings: those are things the user made, not records.
     private func eraseAll() {
         RunLog.clear()
         model.deleteAllMeetings()
-        VoicePrintStore.shared.deleteAll()
+        // Voice prints are gone (FLU-158); a folder an older version left goes with « Tout effacer ».
+        try? FileManager.default.removeItem(at: Vault.keyring.layout.voicePrints)
         // The old history, meetings and voice prints « Repartir de zéro » set aside (FLU-136).
         for folder in Vault.keyring.layout.setAsideFolders { try? FileManager.default.removeItem(at: folder) }
     }
