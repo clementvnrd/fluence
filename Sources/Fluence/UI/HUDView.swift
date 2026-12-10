@@ -250,9 +250,10 @@ struct HUDView: View {
         case .message(let message):
             message.detail
         case .learn(let proposal):
-            proposal.isCorrection
-                ? "Vous avez corrigé \(FrenchFormat.quoted(proposal.heard))"
-                : "Appris de vos corrections"
+            // A frequent term (FrequentTerms) comes with heard == written: nothing was corrected.
+            proposal.heard == proposal.written
+                ? "Mot souvent dicté"
+                : "Vous avez corrigé \(FrenchFormat.quoted(proposal.heard))"
         default:
             nil
         }

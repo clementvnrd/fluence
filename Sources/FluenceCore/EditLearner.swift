@@ -6,7 +6,7 @@ import Foundation
 /// user fixed a word Fluence wrote ("clod" → "Claude"), the fix is a strong hint that the
 /// engine will get that word wrong again — but only for names and jargon. Fixing "there" to
 /// "their" teaches nothing a dictionary should hold, so only corrections that look like a
-/// proper noun or a term of art become proposals, and a proposal is only ever *offered*:
+/// proper noun or a term of art (« pouche » → « push ») become proposals, and a proposal is only ever *offered*:
 /// nothing is added without the user saying yes.
 public enum EditLearner {
     public struct Proposal: Hashable, Sendable, Identifiable {
@@ -140,15 +140,22 @@ public enum EditLearner {
         guard !written.contains(where: { "@/\\:".contains($0) }), !written.allSatisfy({ !$0.isLetter }) else { return }
 
         let parts = written.split(separator: " ").map(String.init)
-        guard parts.allSatisfy(isNameLike) else { return }
         // Every word common ("The", "Hello"): a capital fixed at the start of a sentence, or
         // an ordinary word, not a name.
         guard !parts.allSatisfy(isCommon) else { return }
 
-        let caseOnly = heard.lowercased() == written.lowercased()
-        if caseOnly, atSentenceStart, written == capitalizedFirst(heard) { return }
-
         let proposal = Proposal(heard: heard, written: written)
+        if parts.allSatisfy(isNameLike) {
+            let caseOnly = heard.lowercased() == written.lowercased()
+            if caseOnly, atSentenceStart, written == capitalizedFirst(heard) { return }
+        } else {
+            // A word without a capital (« pouche » → « push », FLU-158) is only ever a rewrite
+            // rule, never a plain term, and never one that rewrites an everyday word or a grammar
+            // fix (« le » → « la », « mangé » → « manger »).
+            guard !written.contains(where: \.isUppercase), proposal.isCorrection,
+                  !heard.split(separator: " ").allSatisfy({ isCommon(String($0)) }),
+                  !differsOnlyByEnding(heard, written) else { return }
+        }
         if !proposals.contains(proposal) { proposals.append(proposal) }
     }
 
@@ -179,6 +186,19 @@ public enum EditLearner {
     static func isNameLike(_ word: String) -> Bool {
         word.contains { $0.isUppercase }
     }
+
+    /// Same word but for a French ending or a plural (« mangé » / « manger », « test » / « tests »).
+    static func differsOnlyByEnding(_ a: String, _ b: String) -> Bool {
+        func stem(_ word: String) -> String {
+            guard let ending = endings.first(where: { word.hasSuffix($0) && word.count > $0.count + 1 }) else { return word }
+            return String(word.dropLast(ending.count))
+        }
+        // Twice: « mangeait » → « mange » → « mang ».
+        return stem(stem(SnippetMatcher.fold(a))) == stem(stem(SnippetMatcher.fold(b)))
+    }
+
+    /// Folded, longest first.
+    private static let endings = ["aient", "ait", "ais", "ees", "ee", "es", "er", "ez", "e", "s", "x"]
 
     static func isCommon(_ word: String) -> Bool {
         commonWords.contains(SnippetMatcher.fold(word))
