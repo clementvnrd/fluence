@@ -17,7 +17,6 @@ import OSLog
 func engineForCurrentSetting() -> any TranscriptionEngine {
     // The disk is read again at each key-down: a download that just finished counts at once.
     ParakeetDownload.shared.refresh()
-    CohereDownload.shared.refresh()
     let local = newEngine(Settings.shared.activeEngine)
     // FLU-113: the cloud on top of the local engine, which stays the fallback. Never in compare
     // mode, which runs its own engines on the recording.
@@ -31,12 +30,7 @@ func engineForCurrentSetting() -> any TranscriptionEngine {
 func newEngine(_ kind: SpeechEngineChoice) -> any TranscriptionEngine {
     switch kind {
     case .apple: AppleSpeechEngine()
-    case .whisper: WhisperEngine(
-        variant: Settings.shared.whisperModel,
-        language: Settings.shared.dictationLanguage.whisperLanguageCode
-    )
     case .parakeet: ParakeetEngine()
-    case .cohere: CohereEngine()
     }
 }
 
@@ -622,10 +616,12 @@ final class DictationController {
             Log.signposter.emitEvent("Engine done", id: id)
         }
 
+        #if !FLUENCE_WITHOUT_WISPR
         if session.isComparing {
             await runComparison(session, recording: fed.recording)
             return
         }
+        #endif
 
         let raw = transcript
         let heardNothing = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -692,15 +688,13 @@ final class DictationController {
         }
         ParakeetDownload.shared.refresh()
         let parakeetReady = ParakeetDownload.shared.isReady
-        let whisperReady = WhisperModels.isDownloaded(variant: Settings.shared.whisperModel)
         var lastEngine = failedEngine
         var lastTrigger = trigger
         if let retry = DictationRetry.automatic(
             after: trigger,
             engine: failedEngine,
             attempts: 0,
-            parakeetReady: parakeetReady,
-            whisperReady: whisperReady
+            parakeetReady: parakeetReady
         ) {
             Log.speech.info("dictation · retrying once on \(retry.rawValue, privacy: .public) after \(String(describing: trigger), privacy: .public)")
             Diagnostics.recovery("dictation.retry.automatic")
@@ -745,13 +739,8 @@ final class DictationController {
     /// silence gate already heard speech in it.
     private func replay(_ chunks: [AudioChunk], on kind: SpeechEngineChoice) async -> Result<String, Error> {
         let engine = newEngine(kind)
-        let variant = Settings.shared.whisperModel
         do {
-            let text = try await RecordingReplay.transcribe(chunks, on: engine) {
-                // Whisper loads its pipeline lazily; it is on disk (`DictationRetry` never
-                // picks an engine that would download).
-                if kind == .whisper { try await WhisperModels.shared.prepare(variant: variant) }
-            }
+            let text = try await RecordingReplay.transcribe(chunks, on: engine)
             guard !text.isEmpty else { return .failure(TranscriptionError.notRunning) }
             return .success(text)
         } catch {
@@ -833,7 +822,7 @@ final class DictationController {
         // The paste is awaited above: no `self.session` check would make sense after it, the
         // text has gone where it went.
         recordLatency(session, engineSeconds: engineSeconds)
-        // Clement's Whisper context and (opt-in) term learning. In memory only.
+        // The last dictation, for « Corriger », and (opt-in) term learning. In memory only.
         AutoLearningEngine.shared.recordInjectedText(output)
         lastTranscript = output  // MARK: FLU-5 input
         // The success sound only once the text has landed (FLU-27, FLU-29: after the paste).
@@ -901,7 +890,7 @@ final class DictationController {
         return Task.detached(priority: .userInitiated) {
             let converter = StreamConverter(output: format)
             let keptFormat = RecordingReplay.format
-            // Parakeet's and Whisper's format is the kept one: their buffers are reused.
+            // Parakeet's format is the kept one: its buffers are reused.
             let keepConverter = format == keptFormat ? nil : StreamConverter(output: keptFormat)
             var gate = SpeechGate()
             var held: [AudioChunk] = []
@@ -1043,6 +1032,7 @@ final class DictationController {
         }
     }
 
+#if !FLUENCE_WITHOUT_WISPR  // FLU-158: compare mode is a developer tool, out of public builds
     /// How a compare-mode dictation ends: all engines on the same audio, filed as one group.
     /// No text is typed; the user came to read the outputs, not to have one land in an app.
     private func runComparison(_ session: DictationSession, recording chunks: [AudioChunk]) async {
@@ -1057,8 +1047,7 @@ final class DictationController {
         let group = UUID().uuidString
         let holdSeconds = releasedAt.timeIntervalSince(holdStarted)
         // Only engines whose model is already on disk (FLU-48): a comparison downloads nothing.
-        let whisperVariant = Settings.shared.whisperModel
-        let engines = EngineComparison.plannedEngines(whisperVariant: whisperVariant)
+        let engines = EngineComparison.plannedEngines()
         Log.speech.info("compare · engines: \(engines.map(\.rawValue).joined(separator: ", "), privacy: .public)")
 
         runningComparisonGroup = group
@@ -1067,9 +1056,7 @@ final class DictationController {
         // Filed engine by engine, so a row shows up without waiting for the slower one.
         let results = await EngineComparison.run(
             chunks: chunks,
-            engines: engines,
-            whisperVariant: whisperVariant,
-            whisperLanguage: Settings.shared.dictationLanguage.whisperLanguageCode
+            engines: engines
         ) { result in
             RunLog.record(Self.historyRow(result, date: releasedAt, audioSeconds: holdSeconds, group: group))
         }
@@ -1151,6 +1138,7 @@ final class DictationController {
             endToEnd: result.endToEnd
         )
     }
+#endif
 
     /// Files the finished utterance in the history.
     ///
@@ -1314,8 +1302,7 @@ final class DictationController {
         ParakeetDownload.shared.refresh()
         let engine = DictationRetry.otherEngine(
             than: kept.failedEngine,
-            parakeetReady: ParakeetDownload.shared.isReady,
-            whisperReady: WhisperModels.isDownloaded(variant: Settings.shared.whisperModel)
+            parakeetReady: ParakeetDownload.shared.isReady
         )
         let kind = SpeechEngineChoice(engine)
         let session = DictationSession(source: .retry, isComparing: false, engineName: kind.displayName, engineKind: kind, language: Settings.shared.dictationLanguage, started: kept.started)

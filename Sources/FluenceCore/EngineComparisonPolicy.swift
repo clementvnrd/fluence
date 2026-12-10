@@ -4,21 +4,16 @@ import Foundation
 // outside app's result, and how a finished comparison is ranked and labelled. Pure, so the
 // rules are tested here; the app only runs the engines and draws the rows.
 
-/// An on-device engine compare mode can run.
+/// An on-device engine: Parakeet, or Apple standing in for it (FLU-158).
 public enum ComparedEngine: String, CaseIterable, Sendable {
     case apple
     case parakeet
-    case whisper
-    /// FLU-149: Cohere Transcribe on MLX, an option for dictation only.
-    case cohere
 
     /// The row title. Short on purpose: the comparison card has little room.
     public var displayName: String {
         switch self {
         case .apple: "Apple"
         case .parakeet: "Parakeet"
-        case .whisper: "Whisper"
-        case .cohere: "Cohere"
         }
     }
 }
@@ -26,16 +21,11 @@ public enum ComparedEngine: String, CaseIterable, Sendable {
 public enum ComparisonPlan {
     /// The engines a comparison runs, in the order they run.
     ///
-    /// Apple always: its speech model comes with macOS. Parakeet, Whisper and Cohere only when
-    /// their model is already on disk. A comparison never downloads one: Parakeet's first load
-    /// is ~600 MB, Whisper's up to 3 GB, Cohere's 1.5 GB, and a recording is not the moment to
+    /// Apple always: its speech model comes with macOS. Parakeet only when its model is already
+    /// on disk. A comparison never downloads it (~600 MB): a recording is not the moment to
     /// start that unasked. The comparison window offers Parakeet's download as a button instead.
-    public static func engines(parakeetOnDisk: Bool, whisperOnDisk: Bool, cohereOnDisk: Bool = false) -> [ComparedEngine] {
-        var engines: [ComparedEngine] = [.apple]
-        if parakeetOnDisk { engines.append(.parakeet) }
-        if whisperOnDisk { engines.append(.whisper) }
-        if cohereOnDisk { engines.append(.cohere) }
-        return engines
+    public static func engines(parakeetOnDisk: Bool) -> [ComparedEngine] {
+        parakeetOnDisk ? [.apple, .parakeet] : [.apple]
     }
 
     /// Whether the comparison waits for an outside dictation app's result.
@@ -232,7 +222,7 @@ public struct ComparisonRanking: Sendable, Equatable {
 }
 
 extension FrenchFormat {
-    /// "Apple", "Apple et Parakeet", "Apple, Parakeet et Whisper".
+    /// "Apple", "Apple et Parakeet", "Apple, Parakeet et Wispr Flow".
     public static func list(_ items: [String]) -> String {
         guard let last = items.last else { return "" }
         guard items.count > 1 else { return last }

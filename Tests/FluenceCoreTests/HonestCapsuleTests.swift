@@ -299,40 +299,24 @@ struct DictationRetryTests {
     }
 
     @Test func oneAutomaticRetryOnTheSameEngine() {
-        for engine in [ComparedEngine.apple, .parakeet, .whisper] {
-            #expect(DictationRetry.automatic(after: .failed, engine: engine, attempts: 0, parakeetReady: true, whisperReady: true) == engine)
-            #expect(DictationRetry.automatic(after: .failed, engine: engine, attempts: 1, parakeetReady: true, whisperReady: true) == nil)
+        for engine in ComparedEngine.allCases {
+            #expect(DictationRetry.automatic(after: .failed, engine: engine, attempts: 0, parakeetReady: true) == engine)
+            #expect(DictationRetry.automatic(after: .failed, engine: engine, attempts: 1, parakeetReady: true) == nil)
         }
-        #expect(DictationRetry.automatic(after: .repeated, engine: .apple, attempts: 0, parakeetReady: false, whisperReady: false) == .apple)
-        #expect(DictationRetry.automatic(after: .repeated, engine: .parakeet, attempts: 0, parakeetReady: true, whisperReady: false) == .parakeet)
-    }
-
-    /// FLU-149: Cohere decodes greedily, so its loop goes to another engine on disk.
-    @Test func cohereLoopsGoToAnotherEngine() {
-        #expect(DictationRetry.automatic(after: .repeated, engine: .cohere, attempts: 0, parakeetReady: true, whisperReady: false) == .parakeet)
-        #expect(DictationRetry.automatic(after: .repeated, engine: .cohere, attempts: 0, parakeetReady: false, whisperReady: false) == .apple)
-        #expect(DictationRetry.automatic(after: .repeated, engine: .cohere, attempts: 1, parakeetReady: true, whisperReady: false) == nil)
-        #expect(DictationRetry.otherEngine(than: .cohere, parakeetReady: true, whisperReady: true) == .parakeet)
-        #expect(DictationRetry.otherEngine(than: .cohere, parakeetReady: false, whisperReady: true) == .apple)
-    }
-
-    @Test func whisperLoopsAreAlreadyRetriedInside() {
-        #expect(DictationRetry.automatic(after: .repeated, engine: .whisper, attempts: 0, parakeetReady: true, whisperReady: true) == nil)
+        #expect(DictationRetry.automatic(after: .repeated, engine: .apple, attempts: 0, parakeetReady: false) == .apple)
+        #expect(DictationRetry.automatic(after: .repeated, engine: .parakeet, attempts: 0, parakeetReady: true) == .parakeet)
     }
 
     @Test func anEngineThatDidNotStartHandsOver() {
-        #expect(DictationRetry.automatic(after: .didNotStart, engine: .parakeet, attempts: 0, parakeetReady: true, whisperReady: false) == .apple)
-        #expect(DictationRetry.automatic(after: .didNotStart, engine: .apple, attempts: 0, parakeetReady: true, whisperReady: false) == .parakeet)
+        #expect(DictationRetry.automatic(after: .didNotStart, engine: .parakeet, attempts: 0, parakeetReady: true) == .apple)
+        #expect(DictationRetry.automatic(after: .didNotStart, engine: .apple, attempts: 0, parakeetReady: true) == .parakeet)
         // Nothing else on disk: no automatic retry on the engine that just failed to start.
-        #expect(DictationRetry.automatic(after: .didNotStart, engine: .apple, attempts: 0, parakeetReady: false, whisperReady: false) == nil)
+        #expect(DictationRetry.automatic(after: .didNotStart, engine: .apple, attempts: 0, parakeetReady: false) == nil)
     }
 
     @Test func retryGoesToAnotherEngineOnDisk() {
-        #expect(DictationRetry.otherEngine(than: .parakeet, parakeetReady: true, whisperReady: true) == .apple)
-        #expect(DictationRetry.otherEngine(than: .apple, parakeetReady: true, whisperReady: true) == .parakeet)
-        #expect(DictationRetry.otherEngine(than: .apple, parakeetReady: false, whisperReady: true) == .whisper)
-        #expect(DictationRetry.otherEngine(than: .apple, parakeetReady: false, whisperReady: false) == .apple)
-        #expect(DictationRetry.otherEngine(than: .whisper, parakeetReady: true, whisperReady: true) == .parakeet)
-        #expect(DictationRetry.otherEngine(than: .whisper, parakeetReady: false, whisperReady: true) == .apple)
+        #expect(DictationRetry.otherEngine(than: .parakeet, parakeetReady: true) == .apple)
+        #expect(DictationRetry.otherEngine(than: .apple, parakeetReady: true) == .parakeet)
+        #expect(DictationRetry.otherEngine(than: .apple, parakeetReady: false) == .apple)
     }
 }

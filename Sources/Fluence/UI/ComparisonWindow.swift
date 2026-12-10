@@ -1,3 +1,4 @@
+#if !FLUENCE_WITHOUT_WISPR  // FLU-158: compare mode is a developer tool, out of public builds
 import FluenceCore
 import SwiftUI
 
@@ -47,11 +48,7 @@ struct ComparisonWindow: View {
 
     /// The engines the next comparison runs: only those already on disk (FLU-48).
     private var comparedEngines: [ComparedEngine] {
-        ComparisonPlan.engines(
-            parakeetOnDisk: parakeetOnDisk,
-            whisperOnDisk: WhisperModels.isDownloaded(variant: settings.whisperModel),
-            cohereOnDisk: CohereDownload.shared.isReady
-        )
+        ComparisonPlan.engines(parakeetOnDisk: parakeetOnDisk)
     }
 
     private var header: some View {
@@ -332,3 +329,4 @@ private struct SingleCard: View {
         .background(BrushedPanel())
     }
 }
+#endif

@@ -205,15 +205,8 @@ private struct AppSidebar: View {
 }
 
 extension SpeechEngineChoice {
-    /// The engine's name alone, for the status chip: "Apple", "Whisper", "Parakeet".
-    var shortName: String {
-        switch self {
-        case .apple: "Apple"
-        case .whisper: "Whisper"
-        case .parakeet: "Parakeet"
-        case .cohere: "Cohere"
-        }
-    }
+    /// The engine's name alone, for the status chip: "Apple", "Parakeet".
+    var shortName: String { compared.displayName }
 }
 
 /// The name of the microphone dictation records from, for the brand line (FLU-37, FLU-153).

@@ -68,11 +68,13 @@ struct FluenceApp: App {
             MenuBarIcon(controller: delegate.controller)
         }
 
+        #if !FLUENCE_WITHOUT_WISPR  // FLU-158: compare mode is a developer tool, out of public builds
         Window(AppDelegate.comparisonTitle, id: "comparison") {
             ComparisonWindow(controller: delegate.controller)
         }
         .defaultSize(width: 640, height: 560)
         .windowResizability(.contentMinSize)
+        #endif
     }
 }
 
@@ -131,16 +133,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // first dictation, which would otherwise run without them.
         _ = SnippetStore.shared
 
-        // The selected engine's models take seconds to load, and that cost lands on whichever
-        // dictation touches them first. Warm them in the background — only when they're
-        // already downloaded; nothing is downloaded behind the user's back.
-        if Settings.shared.compareMode, ParakeetModels.isDownloaded {
-            Task.detached(priority: .utility) {
-                _ = try? await ParakeetModels.shared.manager()
-            }
-        }
+        // The engine's model takes seconds to load, and that cost lands on whichever
+        // dictation touches it first. Warm it in the background — only when it is already
+        // downloaded; nothing is downloaded behind the user's back.
         Settings.shared.prewarmCurrentEngine()
 
+        #if !FLUENCE_WITHOUT_WISPR
         // Each `make install` relaunches the app and its windows are lost; without this the
         // comparison window would disappear on every rebuild.
         if !inBackground, AppPaths.defaults.bool(forKey: "comparisonWindowOpen") {
@@ -150,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Self.showComparisonWindow()
             }
         }
+        #endif
 
         watchDictationState()
 
@@ -463,18 +462,13 @@ private struct MenuContent: View {
             }
         }
 
+        #if !FLUENCE_WITHOUT_WISPR
         Toggle("Mode comparaison", isOn: $settings.compareMode)
+        #endif
 
-        if !settings.compareMode {
-            // FLU-134: in Précis the local engine is only the fallback.
-            if let sent = settings.sentCloud {
-                Text("Voix : \(sent.displayName)")
-            }
-            Picker(settings.sentCloud == nil ? "Moteur" : "Secours", selection: $settings.engine) {
-                ForEach(SpeechEngineChoice.allCases, id: \.self) { choice in
-                    Text(choice.displayName).tag(choice)
-                }
-            }
+        // FLU-134: in Précis the voice goes to the cloud (never in compare mode).
+        if let sent = settings.sentCloud {
+            Text("Voix : \(sent.displayName)")
         }
 
         // MARK: FLU-5 text
@@ -513,40 +507,22 @@ private struct MenuContent: View {
         }
         .keyboardShortcut(.delete, modifiers: .option)
 
+        #if !FLUENCE_WITHOUT_WISPR
         Button("Afficher la comparaison des moteurs") {
             AppPresence.shared.becomeRegular()
             openWindow(id: "comparison")
             NSApp.activate(ignoringOtherApps: true)
         }
         .keyboardShortcut("d")
+        #endif
 
         // MARK: Notetaker (library)
         MeetingsMenuButton()
 
         // Downloading ~600 MB on the first hold would look like a hang: it is done only when
         // the user asks for it, here, in Réglages or in the onboarding (FLU-29).
-        if settings.engine == .parakeet {
-            Button(parakeetItemTitle) { download.start() }
-                .disabled(download.isDownloading || download.isReady)
-        }
-
-        // FLU-149: the same for Cohere's 1,5 Go.
-        if settings.engine == .cohere {
-            let cohere = CohereDownload.shared
-            Button(cohere.isReady ? "Modèle Cohere installé ✓" : "Télécharger Cohere Transcribe…") { cohere.start() }
-                .disabled(cohere.isDownloading || cohere.isReady)
-        }
-
-        if settings.engine == .whisper {
-            let isLoaded = WhisperModels.isDownloaded(variant: settings.whisperModel)
-            Button(isLoaded ? "Modèle Whisper prêt ✓" : "Télécharger le modèle Whisper…") {
-                let model = settings.whisperModel
-                Task.detached(priority: .utility) {
-                    try? await WhisperModels.shared.prepare(variant: model)
-                }
-            }
-            .disabled(isLoaded)
-        }
+        Button(parakeetItemTitle) { download.start() }
+            .disabled(download.isDownloading || download.isReady)
 
         if let problem = RunStore.shared.problem {
             Text(problem).font(.caption)

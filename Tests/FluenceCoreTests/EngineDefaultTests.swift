@@ -3,50 +3,20 @@ import Testing
 
 @testable import FluenceCore
 
-/// FLU-29 / FLU-39: Parakeet Ultra for French and Auto, Apple until it is on disk.
+/// FLU-29 / FLU-158: Parakeet Ultra in every language, Apple only until it is on disk. The
+/// engine once stored (apple, whisper, cohere, parakeet) is not read any more, so every stored
+/// value lands on this rule: Parakeet once downloaded.
 struct EngineDefaultTests {
-    @Test func frenchAndAutoPreferParakeet() {
-        #expect(EngineDefault.preferred(for: .french) == .parakeet)
-        #expect(EngineDefault.preferred(for: .auto) == .parakeet)
-        for language in DictationLanguage.allCases where language != .french && language != .auto {
-            #expect(EngineDefault.preferred(for: language) == .apple)
-        }
+    @Test func parakeetOnceReadyAppleUntilThen() {
+        #expect(EngineDefault.active(parakeetReady: true) == .parakeet)
+        #expect(EngineDefault.active(parakeetReady: false) == .apple)
     }
 
-    @Test func appleListensUntilParakeetIsReady() {
-        #expect(EngineDefault.active(chosen: nil, language: .french, parakeetReady: false) == .apple)
-        #expect(EngineDefault.active(chosen: nil, language: .french, parakeetReady: true) == .parakeet)
-        #expect(EngineDefault.active(chosen: .parakeet, language: .english, parakeetReady: false) == .apple)
-        #expect(EngineDefault.isWaitingForParakeet(chosen: nil, language: .auto, parakeetReady: false))
-        #expect(!EngineDefault.isWaitingForParakeet(chosen: nil, language: .auto, parakeetReady: true))
-    }
-
-    @Test func anExplicitChoiceWins() {
-        #expect(EngineDefault.selected(chosen: .apple, language: .french) == .apple)
-        #expect(EngineDefault.active(chosen: .whisper, language: .french, parakeetReady: false) == .whisper)
-        #expect(!EngineDefault.isWaitingForParakeet(chosen: .apple, language: .french, parakeetReady: false))
-    }
-
-    /// FLU-149: Cohere is never the default, and runs only with its model on disk and a
-    /// language it is told; otherwise the language's own default stands in.
-    @Test func cohereRunsOnlyWhenItCan() {
-        for language in DictationLanguage.allCases {
-            #expect(EngineDefault.preferred(for: language) != .cohere)
-        }
-        #expect(EngineDefault.active(chosen: .cohere, language: .french, parakeetReady: true, cohereReady: true) == .cohere)
-        #expect(EngineDefault.active(chosen: .cohere, language: .english, parakeetReady: false, cohereReady: true) == .cohere)
-        #expect(EngineDefault.active(chosen: .cohere, language: .french, parakeetReady: true, cohereReady: false) == .parakeet)
-        #expect(EngineDefault.active(chosen: .cohere, language: .french, parakeetReady: false, cohereReady: false) == .apple)
-        #expect(EngineDefault.active(chosen: .cohere, language: .auto, parakeetReady: true, cohereReady: true) == .parakeet)
-        #expect(EngineDefault.active(chosen: .cohere, language: .swedish, parakeetReady: true, cohereReady: true) == .apple)
-        #expect(!EngineDefault.isWaitingForParakeet(chosen: .cohere, language: .french, parakeetReady: false))
-    }
-
-    @Test func theOnboardingStepOnlyForFrenchOrAutoWithoutTheModel() {
-        #expect(EngineDefault.offersParakeetStep(language: .french, parakeetReady: false))
-        #expect(EngineDefault.offersParakeetStep(language: .auto, parakeetReady: false))
-        #expect(!EngineDefault.offersParakeetStep(language: .french, parakeetReady: true))
-        #expect(!EngineDefault.offersParakeetStep(language: .english, parakeetReady: false))
+    /// Whisper and Cohere are gone: no engine but Parakeet and its stand-in can be named.
+    @Test func onlyParakeetAndItsStandInRemain() {
+        #expect(ComparedEngine.allCases == [.apple, .parakeet])
+        #expect(ComparedEngine(rawValue: "whisper") == nil)
+        #expect(ComparedEngine(rawValue: "cohere") == nil)
     }
 }
 
@@ -76,8 +46,8 @@ struct ModelFolderCheckTests {
         #expect(!ModelFolderCheck.isComplete(files: files, bundles: bundles, otherFiles: vocabulary))
     }
 
-    /// Audit 3 A7-3: the files are read from disk, relative to the model folder, so a Whisper
-    /// variant cut mid-download (a bundle without its weights) is not taken for a model.
+    /// Audit 3 A7-3: the files are read from disk, relative to the model folder, so a model
+    /// cut mid-download (a bundle without its weights) is not taken for a model.
     @Test func filesAreListedRelativeToTheFolder() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fluence-modelcheck-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

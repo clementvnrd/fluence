@@ -63,7 +63,6 @@ extension Settings {
     /// order (audit 3 A4-3, A6-9). Shown on the Styles page and in Réglages › Texte.
     var stylesPause: String? {
         if cleanupLevel != .high { return "Inactifs au niveau \(cleanupLevel.title)" }
-        if effectiveCleanupLevel != .high { return "Inactifs avec Whisper" }
         if !FoundationModelFormatter.isAvailable { return "Inactifs sans Apple Intelligence" }
         if !cleanupLevel.rewrites(in: dictationLanguage) { return dictationLanguage == .auto ? "Inactifs en Auto" : "Inactifs en français" }
         return nil

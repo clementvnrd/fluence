@@ -22,9 +22,9 @@ struct TranscriptionRouteTests {
         #expect(line(cloud: .elevenLabs, hasKey: true) == "Votre voix → ElevenLabs · Correction sur ce Mac · Secours Parakeet")
         // Parakeet not on disk yet: Apple is what CloudEngine wraps, so Apple is the fallback.
         #expect(line(local: .apple, cloud: .elevenLabs, hasKey: true).hasSuffix("Secours Apple"))
-        let parts = TranscriptionRoute.summary(local: .whisper, cloud: .elevenLabs, hasKey: true, compareMode: false, cleanup: .light)
+        let parts = TranscriptionRoute.summary(local: .apple, cloud: .elevenLabs, hasKey: true, compareMode: false, cleanup: .light)
         #expect(parts.map(\.isCloud) == [true, false, false])
-        #expect(parts.last?.target == "Whisper")
+        #expect(parts.last?.target == "Apple")
     }
 
     @Test func preciseWithoutKeyStaysOnTheMacAndSaysSo() {

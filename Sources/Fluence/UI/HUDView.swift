@@ -411,8 +411,8 @@ private struct ProgressDots: View {
 /// - `compared` (« Rien n'est tapé » + Ouvrir, FLU-140);
 /// - `nothingHeard` (`…_MIC` names the microphone, « MacBook Pro » by default);
 /// - `notTyped` (Accessibilité non autorisée + Réglages), `notTypedAppChanged` (⌃⌘V);
-/// - `errorRetry` (« La transcription a échoué » + Réessayer, `…_ENGINE` = apple, parakeet or
-///   whisper), `errorMicrophone` (« Micro indisponible » + Réglages);
+/// - `errorRetry` (« La transcription a échoué » + Réessayer, `…_ENGINE` = apple or parakeet),
+///   `errorMicrophone` (« Micro indisponible » + Réglages);
 /// - `failure` with `…_FAILURE` naming any `DictationFailure.kind` (`microphoneLost`,
 ///   `engineDidNotStart`, `repeated`, `stoppedEarly`, `pasteSkipped`, `recordingExpired`…).
 ///
@@ -438,7 +438,9 @@ struct HUDPreview {
         case "preparingEngine":
             return HUDPreview(content: .listen(text: text, preparation: .loading(SpeechEngineChoice(engine).shortName), showsLanguage: engine != .parakeet))
         case "cancelled": return HUDPreview(content: .message(.cancelled))
+        #if !FLUENCE_WITHOUT_WISPR
         case "compared": return HUDPreview(content: .message(.compared))
+        #endif
         case "nothingHeard": return HUDPreview(content: .message(.nothingHeard(microphone: env["FLUENCE_PREVIEW_HUD_MIC"] ?? "MacBook Pro")))
         case "notTyped": return HUDPreview(content: .message(.notTyped(.noAccessibility, canPasteLast: false)))
         case "notTypedAppChanged": return HUDPreview(content: .message(.notTyped(.appChanged, canPasteLast: true)))

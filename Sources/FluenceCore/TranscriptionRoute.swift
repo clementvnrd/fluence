@@ -20,11 +20,11 @@ public enum TranscriptionRoute {
     ) -> [Part] {
         let sent = sentTo(cloud: cloud, hasKey: hasKey, compareMode: compareMode)
         let cloud = compareMode ? nil : cloud
-        var parts = [Part(
-            step: .voice, lead: "Votre voix →",
-            target: compareMode ? "Mode comparaison" : sent?.displayName ?? local.displayName + " sur ce Mac",
-            isCloud: sent != nil
-        )]
+        var target = sent?.displayName ?? local.displayName + " sur ce Mac"
+        #if !FLUENCE_WITHOUT_WISPR  // FLU-158: compare mode is out of public builds
+        if compareMode { target = "Mode comparaison" }
+        #endif
+        var parts = [Part(step: .voice, lead: "Votre voix →", target: target, isCloud: sent != nil)]
         if let cloud, !hasKey {
             parts.append(Part(step: .missingKey, lead: "Aucune clé", target: cloud.displayName, isCloud: false))
         }

@@ -3,10 +3,9 @@ import CoreML
 import FluidAudio
 import Foundation
 import Speech
-import WhisperKit
 
 // usage: fbench <engine> <list.tsv> [modelFolder]
-//   engine: whisper | parakeet-v3 | parakeet-ultra | apple
+//   engine: parakeet-v3 | parakeet-ultra | apple
 //   list.tsv: id \t wavPath  (one per line)
 // prints: id \t audioSeconds \t processingSeconds \t hypothesis
 let args = CommandLine.arguments
@@ -46,25 +45,6 @@ func emit(_ id: String, _ samples: [Float], _ elapsed: Double, _ text: String) {
 }
 
 switch engine {
-case "whisper":
-    let kit = try await WhisperKit(WhisperKitConfig(modelFolder: args[3], verbose: false, logLevel: .none, load: true, download: false))
-    // Same options as WhisperModels.transcribe in the app (FLU-20), French, no prompt.
-    let options = DecodingOptions(
-        verbose: false, task: .transcribe, language: "fr", temperature: 0.0,
-        temperatureIncrementOnFallback: 0.2, temperatureFallbackCount: 5, usePrefillPrompt: true,
-        detectLanguage: false, withoutTimestamps: true, promptTokens: nil,
-        compressionRatioThreshold: 2.4, logProbThreshold: -1.0, noSpeechThreshold: 0.8,
-        chunkingStrategy: .vad
-    )
-    _ = await kit.transcribe(audioArrays: [[Float](repeating: 0, count: 16_000)], decodeOptions: options)  // warm-up
-    for (id, path) in items {
-        let samples = try load(path)
-        let t0 = Date()
-        let results = await kit.transcribe(audioArrays: [samples], decodeOptions: options)
-        let text = results.first??.compactMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: " ") ?? ""
-        emit(id, samples, Date().timeIntervalSince(t0), text)
-    }
-
 case "parakeet-v3", "parakeet-ultra":
     let version: AsrModelVersion = engine == "parakeet-v3" ? .v3 : .ultra
     let t0 = Date()

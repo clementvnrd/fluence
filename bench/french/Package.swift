@@ -8,14 +8,12 @@ let package = Package(
     platforms: [.macOS(.v26)],
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.17.5"),
-        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.0"),
     ],
     targets: [
         .executableTarget(
             name: "fbench",
             dependencies: [
                 .product(name: "FluidAudio", package: "FluidAudio"),
-                .product(name: "WhisperKit", package: "argmax-oss-swift"),
             ],
             path: "Sources/fbench",
             swiftSettings: [.swiftLanguageMode(.v5)]

@@ -1,10 +1,11 @@
+#if !FLUENCE_WITHOUT_WISPR  // FLU-158: compare mode is a developer tool, out of public builds
 import AVFoundation
 import FluenceCore
 import Foundation
 
 /// What one engine produced for a compared recording.
 struct ComparisonResult: Sendable {
-    /// "Apple", "Parakeet", "Whisper", or "Wispr Flow" (set by `WisprReader`).
+    /// "Apple", "Parakeet", or "Wispr Flow" (set by `WisprReader`).
     let engine: String
     /// Trimmed transcript; on failure, a short French message (the engine's own error text,
     /// often English, goes to the log only).
@@ -22,14 +23,10 @@ struct ComparisonResult: Sendable {
 /// All get the identical buffers in one go, even though Apple's engine streams during
 /// normal dictation: only then do the outputs and the timings compare like for like.
 enum EngineComparison {
-    /// The engines a comparison runs now: Apple, plus Parakeet and Whisper when their model is
-    /// already downloaded (`ComparisonPlan`). Never a download behind the user's back.
-    static func plannedEngines(whisperVariant: String) -> [ComparedEngine] {
-        ComparisonPlan.engines(
-            parakeetOnDisk: ParakeetModels.isDownloaded,
-            whisperOnDisk: WhisperModels.isDownloaded(variant: whisperVariant),
-            cohereOnDisk: CohereModels.isDownloaded
-        )
+    /// The engines a comparison runs now: Apple, plus Parakeet when its model is already
+    /// downloaded (`ComparisonPlan`). Never a download behind the user's back.
+    static func plannedEngines() -> [ComparedEngine] {
+        ComparisonPlan.engines(parakeetOnDisk: ParakeetModels.isDownloaded)
     }
 
     /// One engine at a time, never several at once: they would fight over the Neural Engine
@@ -38,8 +35,6 @@ enum EngineComparison {
     static func run(
         chunks: [AudioChunk],
         engines: [ComparedEngine],
-        whisperVariant: String,
-        whisperLanguage: String?,
         onResult: @MainActor (ComparisonResult) -> Void = { _ in }
     ) async -> [ComparisonResult] {
         var results: [ComparisonResult] = []
@@ -52,19 +47,6 @@ enum EngineComparison {
                 // Checked again at the last moment: `start()` would download a missing model.
                 guard ParakeetModels.isDownloaded else { continue }
                 result = await measure(kind.displayName, engine: ParakeetEngine(), chunks: chunks)
-            case .whisper:
-                guard WhisperModels.isDownloaded(variant: whisperVariant) else { continue }
-                // Whisper loads its model on its first transcription, not in `start()`: load it
-                // here, before the clock, so the row times the transcription alone.
-                let engine = WhisperEngine(variant: whisperVariant, language: whisperLanguage)
-                result = await measure(kind.displayName, engine: engine, chunks: chunks) {
-                    try await WhisperModels.shared.prepare(variant: whisperVariant)
-                }
-            case .cohere:
-                guard CohereModels.isDownloaded else { continue }
-                result = await measure(kind.displayName, engine: CohereEngine(), chunks: chunks) {
-                    try await CohereModels.load()
-                }
             }
             results.append(result)
             await onResult(result)
@@ -75,12 +57,10 @@ enum EngineComparison {
     private static func measure(
         _ name: String,
         engine: any TranscriptionEngine,
-        chunks: [AudioChunk],
-        load: () async throws -> Void = {}
+        chunks: [AudioChunk]
     ) async -> ComparisonResult {
         let stream: AsyncThrowingStream<TranscriptionChunk, Error>
         do {
-            try await load()
             stream = try await engine.start()
         } catch {
             // The engine never ran: cancel, not finish, so nothing is transcribed on its way
@@ -133,3 +113,4 @@ enum EngineComparison {
         }
     }
 }
+#endif

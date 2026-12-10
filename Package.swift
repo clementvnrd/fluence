@@ -5,19 +5,13 @@ let package = Package(
     name: "Fluence",
     platforms: [.macOS("26.0")],
     dependencies: [
-        // Parakeet on CoreML (FluidAudio), an optional engine: Apple's own speech engine
-        // needs no package at all.
+        // Parakeet on CoreML (FluidAudio), the dictation and meeting engine. Apple's speech
+        // engine, its stand-in until the model is downloaded, needs no package at all.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.17.5"),
-        // OpenAI Whisper as CoreML on Apple Silicon (WhisperKit). Optional at runtime too:
-        // its model is downloaded the first time Whisper is chosen.
-        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.0"),
         // In-app updates (FLU-26): checks the feed in Info.plist, verifies the EdDSA signature
         // and the code signature, installs on quit or on the user's click. A binary framework,
         // embedded in Contents/Frameworks by the Makefile.
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
-        // FLU-149: MLX on the GPU, for Cohere Transcribe (an optional dictation engine). Exact:
-        // the Makefile compiles this version's Metal kernels into the bundle (mlx.metallib).
-        .package(url: "https://github.com/ml-explore/mlx-swift.git", exact: "0.33.0"),
     ],
     targets: [
         // Dictionary corrections and bias phrases. A target of its own so it is tested alone:
@@ -52,20 +46,6 @@ let package = Package(
             path: "Sources/FluenceImport",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
-        // FLU-149: Cohere Transcribe on MLX, the six model files of mlx-audio-swift v0.1.9 (MIT)
-        // and the helpers they need, vendored rather than its MLXAudioSTT product, which brings
-        // Hugging Face, swift-transformers, Jinja, swift-crypto and zstd along.
-        .target(
-            name: "CohereMLX",
-            dependencies: [
-                "FluenceCore",
-                .product(name: "MLX", package: "mlx-swift"),
-                .product(name: "MLXNN", package: "mlx-swift"),
-            ],
-            path: "Sources/CohereMLX",
-            exclude: ["LICENSE"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
         .executableTarget(
             name: "Fluence",
             dependencies: [
@@ -74,9 +54,7 @@ let package = Package(
                 "FluenceMeetingCore",
                 "FluenceNotesCore",
                 "FluenceCore",
-                "CohereMLX",
                 .product(name: "FluidAudio", package: "FluidAudio"),
-                .product(name: "WhisperKit", package: "argmax-oss-swift"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/Fluence",
