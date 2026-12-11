@@ -497,9 +497,6 @@ struct TranscriptionSettingsSection: View {
                     settings.cleanupLevel = $0
                 }
             }
-            if let cleanupCaveat {
-                RowNote(text: cleanupCaveat, color: DS.Color.amberText)
-            }
         }
 
         // FLU-128: the rare options, folded; the subtitle says the engine that runs.
@@ -578,21 +575,11 @@ struct TranscriptionSettingsSection: View {
 
     /// Where the text is corrected, as a state (FLU-19: what each level does is in ⓘ).
     private var cleanupState: String? {
-        guard settings.cleanupLevel != .none else { return nil }
-        let model = settings.effectiveCleanupLevel.usesModel && FoundationModelFormatter.isAvailable
-        return "Sur ce Mac · règles" + (model ? " + modèle Apple" : "")
+        settings.cleanupLevel == .none ? nil : "Sur ce Mac · règles"
     }
 
     private var cleanupInfo: String {
         settings.cleanupLevel.explanation + " Les corrections du dictionnaire et vos snippets s'appliquent à tous les niveaux."
-    }
-
-    /// Only when the chosen level cannot run as described: that stays on the page.
-    private var cleanupCaveat: String? {
-        if settings.cleanupLevel.usesModel, let reason = FoundationModelFormatter.unavailableReason {
-            return "\(reason) En attendant, ce niveau nettoie avec les règles du niveau Léger."
-        }
-        return nil
     }
 
     // MARK: FLU-31 — models on this Mac

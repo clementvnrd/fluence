@@ -13,7 +13,7 @@ final class MainNavigation {
     static let shared = MainNavigation()
 
     enum Section: Hashable {
-        case transcriptions, dictionary, snippets, styles, meetings, upcoming
+        case transcriptions, dictionary, snippets, meetings, upcoming
     }
 
     var section: Section
@@ -98,7 +98,6 @@ struct MainWindow: View {
         case .transcriptions: TranscriptionsView(controller: controller)
         case .dictionary: DictionaryPanel()
         case .snippets: SnippetPanel()
-        case .styles: StylesView()
         case .meetings: MeetingsLibraryView(model: .shared)
         case .upcoming: UpcomingMeetingsView()
         }
@@ -129,7 +128,6 @@ private struct AppSidebar: View {
             item(.transcriptions, "waveform", "Transcriptions", count: runs.runs.count)
             item(.dictionary, "book.closed", "Dictionnaire", count: dictionary.entries.count)
             item(.snippets, "text.badge.plus", "Snippets", count: snippets.entries.count)
-            item(.styles, "textformat", "Styles")
 
             group("Réunions").padding(.top, DS.Space.wide)
             item(

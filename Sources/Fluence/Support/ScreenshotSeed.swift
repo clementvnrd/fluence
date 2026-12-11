@@ -47,7 +47,7 @@ enum ScreenshotSeed {
 
 /// Development only (FLU-12): opens the windows on a given page for screenshots, under
 /// `FLUENCE_SUPPORT_DIRECTORY` only. `FLUENCE_PREVIEW_SECTION` (transcriptions, dictionary,
-/// snippets, styles, meetings, upcoming), `FLUENCE_PREVIEW_MEETING` (index in the list) with
+/// snippets, meetings, upcoming), `FLUENCE_PREVIEW_MEETING` (index in the list) with
 /// `FLUENCE_PREVIEW_MEETING_TAB` (notes, transcript, myNotes) and `FLUENCE_PREVIEW_RENAME`
 /// (a speaker ID), `FLUENCE_PREVIEW_SETTINGS` (a `SettingsSection` raw value), `FLUENCE_PREVIEW_ONBOARDING`
 /// (a step number), `FLUENCE_PREVIEW_IMPORT` (see `openImportIfRequested`),
@@ -63,7 +63,6 @@ enum DevPreview {
         case "transcriptions": .transcriptions
         case "dictionary": .dictionary
         case "snippets": .snippets
-        case "styles": .styles
         case "meetings": .meetings
         case "upcoming": .upcoming
         default: nil

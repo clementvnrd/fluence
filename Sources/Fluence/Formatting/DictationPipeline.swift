@@ -8,8 +8,7 @@ import FluenceDictionary
 ///    trigger inside a dictation is swapped for a placeholder (⟦1⟧) so nothing below can
 ///    change the expansion.
 /// 2. **Language.** The chosen language, or in Auto the one detected in this transcript.
-/// 3. **Cleanup** at the chosen level: none, rules, rules + name fixer, and at High outside
-///    French rules + model + style.
+/// 3. **Cleanup** at the chosen level: none, or the rules (Léger).
 /// 4. **Dictionary**, always — it is the guaranteed half of the dictionary and must not be
 ///    something a level can switch off.
 /// 5. **Expansions** go back in, verbatim.
@@ -23,7 +22,6 @@ enum DictationPipeline {
     }
 
     /// - Parameters:
-    ///   - category: where the text is going; only level High uses it.
     ///   - bundleID: the app the text is going into, for Clement's developer formatting.
     ///   - formatter: a formatter injected by tests, used instead of the level's own.
     ///   - selected: the language the engine was started in; a switch during the dictation
@@ -31,7 +29,6 @@ enum DictationPipeline {
     static func process(
         _ raw: String,
         language selected: DictationLanguage,
-        category: AppCategory,
         bundleID: String? = nil,
         formatter: (any TextFormatter)? = nil
     ) async -> Output {
@@ -50,7 +47,7 @@ enum DictationPipeline {
             fallback: DictationLanguage(locale: Locale.current) ?? .english
         )
 
-        let level = settings.effectiveCleanupLevel
+        let level = settings.cleanupLevel
         var cleaned: String
         if let formatter {
             cleaned = await formatter.format(shielded)
@@ -62,28 +59,6 @@ enum DictationPipeline {
                 // Clement's repairs (stutters, "scratch that", self-corrections) around the
                 // tested rules.
                 cleaned = LightCleanup.apply(shielded, language: language, developer: developer)
-            case .medium, .high:
-                // On the chosen language, as the Styles page shows it: in Auto every dictation
-                // gets the name fixer, never the free rewrite (FLU-91, audit 3 A4-3).
-                if level.fixesNames(in: selected) {
-                    let terms = DictionaryStore.shared.biasPhrases
-                    cleaned = await NameFixerFormatter(
-                        language: language,
-                        developer: developer,
-                        terms: terms,
-                        session: NameFixerFormatter.takeSession(terms: terms, language: language)
-                    ).format(shielded)
-                } else {
-                    let style = level.appliesStyle
-                        ? CleanupPrompt.Style(style: settings.style(for: category), category: category)
-                        : nil
-                    cleaned = await FoundationModelFormatter(
-                        language: language,
-                        style: style,
-                        placeholderCount: expansions.count,
-                        developer: developer
-                    ).format(shielded)
-                }
             }
         }
 

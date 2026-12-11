@@ -221,7 +221,7 @@ struct KeyLostCard: View {
             Button("Repartir de zéro", role: .destructive) { model.startFresh() }
             Button("Annuler", role: .cancel) {}
         } message: {
-            Text("L'historique, les snippets, les réunions et les empreintes vocales illisibles sont déplacés dans un dossier « Données illisibles », pas effacés. Le dictionnaire et les réglages restent.")
+            Text("L'historique, les snippets et les réunions illisibles sont déplacés dans un dossier « Données illisibles », pas effacés. Le dictionnaire et les réglages restent.")
         }
     }
 }
@@ -238,7 +238,7 @@ struct BackupCard: View {
             SettingsRow(
                 systemImage: "externaldrive.badge.checkmark",
                 title: "Sauvegarder mes données",
-                info: "Un seul fichier, protégé par une phrase secrète : historique, snippets, dictionnaire et réunions (sans l'audio ni les empreintes vocales). Pour tout retrouver sur un autre Mac, ou après une réinitialisation du trousseau."
+                info: "Un seul fichier, protégé par une phrase secrète : historique, snippets, dictionnaire et réunions (sans l'audio). Pour tout retrouver sur un autre Mac, ou après une réinitialisation du trousseau."
             ) {
                 CapButton(title: "Sauvegarder…", height: 24, isEnabled: !model.isBusy && !model.isKeyLost) {
                     model.chooseBackupDestination()

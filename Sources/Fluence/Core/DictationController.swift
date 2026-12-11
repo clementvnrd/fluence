@@ -358,12 +358,6 @@ final class DictationController {
         level = 0
         levelFollower.reset()
 
-        // The name fixer's model loads while the user speaks (FLU-92).
-        let level = Settings.shared.effectiveCleanupLevel
-        if !command, level.fixesNames(in: session.language) {
-            NameFixerFormatter.prewarm(terms: DictionaryStore.shared.biasPhrases, language: session.language)
-        }
-
         // Without a grant there's nothing to open yet; `prepare` asks first. A Bluetooth
         // headset's microphone switches it to its call profile: `prepare` opens it once the
         // music is paused (FLU-153).
@@ -534,7 +528,7 @@ final class DictationController {
         session.signpostID = signpostID
         session.signpost = Log.signposter.beginInterval("Dictation", id: signpostID)
         // MARK: FLU-5 text — where the text will go, read now while that app is in front.
-        session.target = FrontmostApp.capture(readURL: Settings.shared.cleanupLevel.appliesStyle)
+        session.target = FrontmostApp.capture()
         // FLU-29: the only app the text may be typed into. From Fluence's own Dicter button,
         // that is the app the focus goes back to.
         let front = NSWorkspace.shared.frontmostApplication
@@ -764,13 +758,12 @@ final class DictationController {
             return
         }
 
-        // MARK: FLU-5 text — snippets, cleanup level, language, style, then the dictionary.
+        // MARK: FLU-5 text — snippets, cleanup level, language, then the dictionary.
         // The dictionary still runs last and regardless of the level: biasing only raises
         // the odds of the right word; that pass guarantees it.
         let processed = await DictationPipeline.process(
             raw,
             language: session.language,
-            category: session.target?.category ?? .other,
             bundleID: session.target?.bundleID == Bundle.main.bundleIdentifier
                 ? lastExternalApp?.bundleIdentifier
                 : session.target?.bundleID,

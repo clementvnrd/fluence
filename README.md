@@ -115,55 +115,40 @@ checks and a `--selftest` launch, as CI does (`PUBLIC=1` for a build for others)
 ## What happens to the words
 
 Everything below runs on the Mac. Réglages ▸ Transcription (cleanup level, language) and
-Texte; the main window's Dictionnaire, Snippets and Styles pages.
+Texte; the main window's Dictionnaire and Snippets pages.
 
 **Cleanup levels.** *None* types what the engine heard. *Light* (the default) applies
 Clement's repairs — "scratch that" / "efface tout", self-corrections ("mardi, en fait
 mercredi"), stutters and repeated words, spoken lists ("premièrement…", "tiret") — removes
 fillers, turns spoken punctuation into marks ("new line", "open paren"; in French "à la
 ligne", "virgule", "point d'interrogation", "ouvrez les guillemets"…) and fixes spacing and
-capitals — deterministic, instant. *Medium* and *High* add Apple's on-device model. In French
-(and Auto) it is only a name fixer (`NameFixer`, FLU-92): when the text holds a near-miss of a
-dictionary term (« guit hub »), the model may only swap that span for the term; anything else
-it writes is dropped (the free rewrite answered or reworded French dictations, FLU-91). In other
-languages Medium applies self-corrections, lists and numbers, and High also rewrites in the
-style chosen for the kind of app, both checked by `CleanupGuard`. Every
-model pass falls back to Light when the model is unavailable, fails or times out. The
-old on/off and "smart cleanup" switches migrate once to None / Light / Medium. *Formatage code & terminaux* (on by default) turns spoken symbols into code ("double tiret
+capitals — deterministic, instant. *Medium*, *High* (Apple's on-device model) and the per-app
+*Styles* were removed on 2026-12-10 (FLU-158); a stored Medium or High reads as Light. The old
+on/off switch migrates once to None / Light. *Formatage code & terminaux* (on by default) turns spoken symbols into code ("double tiret
 amend" → `--amend`, "accolade ouvrante" → `{`) and drops the final full stop of a one-line
 command, in editors and terminals.
 
 **Languages.** Auto, or one of Parakeet v3's 25 European languages. Parakeet gets it as a
 script hint; Apple's engine, while it stands in, listens in that language (Auto: the Mac's). In Auto,
 cleanup detects each dictation's language. English and French have their own fillers,
-spoken punctuation and model instructions; French also gets its typography (non-breaking
+spoken punctuation; French also gets its typography (non-breaking
 space before `; : ! ?` and inside « »). Fillers that are also words — "ben", "genre", "du
 coup", "point", "deux points" — are only removed or converted where they can't be words;
 "voilà" is left alone.
 
-**Styles (level High).** Personal messages, Work messages, Email, Other — chosen from the
-frontmost app at key release (Messages, WhatsApp, Telegram, Signal, Discord / Slack, Teams
-/ Mail, Outlook, Spark, Superhuman…) and, in a browser, from the front tab's address read
-through Accessibility (Gmail and Outlook on the web → Email, Slack and Teams → Work,
-WhatsApp Web and Messenger → Personal). The address is used once, never stored or logged.
-Each category is Formal, Casual or Very casual; Casual for personal messages, Formal
-elsewhere by default.
-
 **Snippets.** Say a trigger (≤ 60 characters) and get a stored text (≤ 4,000), on its own
 or inside a sentence — matched as whole words, ignoring case and accents, longest trigger
-first. The text is typed exactly as stored: cleanup, style and the dictionary never touch
+first. The text is typed exactly as stored: cleanup and the dictionary never touch
 it. A snippet can be switched off without deleting it, and "insert / colle / insère" before
 a trigger still expands it. Sealed on disk like history.
 
 **Dictionary helpers.** *Learn from my corrections* (off by default) re-reads the text field for
 20 seconds after typing; when you correct a name Fluence wrote, the main window offers to
 add it. Nothing is added without you, nothing read is kept, password fields are never read.
-*Apprendre les termes fréquents* (off by default) adds a name, acronym or technical term to
-the dictionary once you have dictated it twice — without asking, which is why it is opt-in.
 The *Corriger* button on a transcription (or ⌥⌫ from the menu bar) opens a sheet where you
 fix the text; the changed words become dictionary corrections. *Lexique Tech* seeds the
-dictionary with developer vocabulary and franglais, and *Scanner projet…* reads a project's
-name, dependencies and branch.
+dictionary with developer vocabulary and franglais. *Apprendre les termes fréquents* and
+*Scanner un projet…* were removed (FLU-158).
 
 ---
 
@@ -186,7 +171,6 @@ name, dependencies and branch.
 | Dictionary | `…/Fluence/dictionary.txt` | Plain text on purpose — it is meant to be edited by hand. Backed up by Time Machine, with the `dictionary.txt.bak` kept before a save that would empty it. |
 | Snippets | `…/Fluence/snippets.sealed` | Sealed like history (they hold addresses, numbers, signatures). If the Keychain refuses, nothing is written and the file is never overwritten. |
 | Meetings | `…/Fluence/Meetings/` | Notes, transcripts and the recording spool sealed with the Vault, one wrapped key per meeting. Audio deleted after transcription unless kept. |
-| Voice prints | `…/Fluence/VoicePrints/` | Off by default; sealed with the Vault, never in the backup file. |
 | Diagnostics | `…/Fluence/diagnostics.sealed` | Sealed. Error kinds and codes, never a message or a name; leaves the folder only by « Exporter un diagnostic ». |
 | The folder | `…/Fluence/` | Owner-only (0700), never indexed by Spotlight. Time Machine backs it up but leaves out every item except the dictionary: sealed files are noise without the Keychain key. |
 | Backup file | `*.fluencebackup`, where you save it | History, snippets, dictionary and meetings, sealed under your passphrase — how sealed data moves to another Mac. |
@@ -235,7 +219,7 @@ Never sent otherwise: audio, transcripts, names, history, meeting notes.
                      └──► SpeechGate ──────────┘
                                                ▼
                      DictationPipeline: snippets → language → cleanup level
-                     (rules, + name fixer, or at High outside French + model + CleanupGuard + style)
+                     (none, or the rules)
                                                ▼
                                 DictionaryCorrector (FluenceDictionary)
                                                ▼  (snippet expansions restored)
@@ -277,7 +261,7 @@ Sources/
 │   │                        AutoLearningEngine, EngineComparison (dev builds), WisprTrigger
 │   ├── Transcription/       TranscriptionEngine, ParakeetEngine, AppleSpeechEngine (stand-in),
 │   │                        CloudEngine, WisprReader
-│   ├── Formatting/          TextFormatter (rules), FoundationModelFormatter, DictationPipeline,
+│   ├── Formatting/          TextFormatter, FoundationModelFormatter (availability), DictationPipeline,
 │   │                        CommandRewriter
 │   ├── Dictionary/          DictionaryStore (file + watcher), EditWatcher (auto-learn), TechLexicon
 │   ├── Snippets/            SnippetStore (sealed)
@@ -287,8 +271,8 @@ Sources/
 │                            SettingsWindow (+ Text/Shortcuts sections), DictionaryPanel,
 │                            SnippetPanel, CorrectionQuickSheet, ComparisonWindow, HUDPanel,
 │                            HUDView, OnboardingWindow
-├── FluenceCore/             pure logic, unit tested: cleanup guard and rules (EN/FR),
-│                            languages, French typography, model prompts, app categories,
+├── FluenceCore/             pure logic, unit tested: cleanup rules (EN/FR),
+│                            languages, French typography, app categories,
 │                            snippet matching, edit learning, push-to-talk gestures,
 │                            Command Mode checks, speech gate, downmix, sealed history, retention,
 │                            Clement's speech repairs, the legacy-data merge

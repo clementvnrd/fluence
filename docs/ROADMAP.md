@@ -153,7 +153,7 @@ probes) is in each issue.
 | R9, R11, R13 | Voice prints overwrite, torn history, corrupted setting crash | P3 | S | FLU-36 |
 | M15, M16 | Search on the main thread, minor meeting items | P3 | S–M | later |
 | U17–U20 | Leftover text, terminology, deletes without undo, long menu | P3 | S | later |
-| D12, D13 | `fluence://correct` window shareable; school e-mail in the signature | P3 | S | later, FLU-28 |
+| D12, D13 | `fluence://correct` window shareable (scheme removed, FLU-158); school e-mail in the signature | P3 | S | later, FLU-28 |
 
 ## Ten risks to the v0.1 release
 

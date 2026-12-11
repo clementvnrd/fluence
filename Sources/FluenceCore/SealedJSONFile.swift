@@ -1,6 +1,6 @@
 import Foundation
 
-/// One sealed JSON value in one file, read and rewritten whole (voice prints).
+/// One sealed JSON value in one file, read and rewritten whole (the snippets in a backup).
 ///
 /// The cipher is injected, as in `SealedLines`; the app passes `Vault`.
 public enum SealedJSONFile {

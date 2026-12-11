@@ -262,7 +262,7 @@ struct MeetingModelTests {
         #expect(Speaker.me().displayName == "You")
         #expect(Speaker.others.displayName == "Others")
         #expect(Speaker(id: "S2").displayName == "Speaker 2")
-        #expect(Speaker(id: "S2", name: "Ada", nameSource: .voicePrint).displayName == "Ada")
+        #expect(Speaker(id: "S2", name: "Ada", nameSource: .meetingWindow).displayName == "Ada")
     }
 
     @Test("a meeting round-trips through JSON")

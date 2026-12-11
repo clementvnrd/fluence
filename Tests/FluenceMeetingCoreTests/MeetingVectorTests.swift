@@ -95,7 +95,6 @@ struct MeetingVectorTests {
         /// FLU-33: the window's list looked complete. Absent means false.
         var windowComplete: Bool?
         let attendees: [String]
-        let voicePrintSimilarity: [String: [String: Double]]
         let expected: [VectorSpeaker]
     }
 
@@ -160,8 +159,7 @@ struct MeetingVectorTests {
             let named = SpeakerNaming.name(speakers, candidates: .init(
                 windowParticipants: testCase.windowParticipants,
                 windowListComplete: testCase.windowComplete ?? false,
-                attendees: testCase.attendees,
-                voicePrintSimilarity: testCase.voicePrintSimilarity
+                attendees: testCase.attendees
             ))
             let actual = named.map {
                 NamingCase.VectorSpeaker(id: $0.id, name: $0.name, nameSource: $0.nameSource?.rawValue)

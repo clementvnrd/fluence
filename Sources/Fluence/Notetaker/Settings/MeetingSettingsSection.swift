@@ -15,7 +15,6 @@ final class MeetingSettingsModel {
     var pendingRetention: RetentionChoice?
     var pendingRetentionCount = 0
     var isConfirmingRetention = false
-    var isConfirmingVoicePrintsOff = false
     var isConfirmingDeleteAll = false
     /// Short-lived "Copié !" on the consent keys.
     private(set) var flash: String?
@@ -49,22 +48,6 @@ final class MeetingSettingsModel {
         NotetakerNotes.purgeExpired()
     }
 
-    // MARK: Voice prints
-
-    /// On takes effect at once. Off deletes every print, so it is confirmed first.
-    func setVoicePrints(_ enabled: Bool) {
-        if enabled {
-            settings.voicePrintsEnabled = true
-        } else if settings.voicePrintsEnabled {
-            isConfirmingVoicePrintsOff = true
-        }
-    }
-
-    func turnVoicePrintsOff() {
-        settings.voicePrintsEnabled = false
-        NotetakerHooks.voicePrintsDisabled()
-    }
-
     // MARK: Delete all
 
     func deleteAllMeetings() {
@@ -94,8 +77,8 @@ final class MeetingSettingsModel {
     }
 }
 
-/// Réglages ▸ Réunions (FLU-12): detection, speaker names, consent. Keeping audio,
-/// retention and voice prints are in Confidentialité, beside what they protect.
+/// Réglages ▸ Réunions (FLU-12): detection, speaker names, consent. Keeping audio and
+/// retention are in Confidentialité, beside what they protect.
 struct MeetingSettingsSection: View {
     @Bindable var model: MeetingSettingsModel
     @State private var hasCalendar = Permissions.hasCalendar

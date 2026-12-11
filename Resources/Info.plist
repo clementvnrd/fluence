@@ -32,20 +32,6 @@
 	</array>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
-	<!-- `fluence://show` / `fluence://correct` bring the comparison / correction window
-	     forward, only when it is already on screen. Deliberately nothing destructive and no
-	     window opened: any app or web page can open a custom-scheme URL. -->
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>io.github.clementvnrd.fluence</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>fluence</string>
-			</array>
-		</dict>
-	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<!-- Not an agent at launch: the app starts regular (Dock icon, app menu, windows) and

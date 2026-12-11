@@ -27,12 +27,6 @@ final class NotetakerSettings {
         didSet { defaults.set(keepAudioByDefault, forKey: Keys.keepAudioByDefault) }
     }
 
-    /// Decision FLU-9 #3: voice prints are biometric data (GDPR art. 9) — opt-in, off by
-    /// default. Turning this off deletes every enrolled print.
-    var voicePrintsEnabled: Bool {
-        didSet { defaults.set(voicePrintsEnabled, forKey: Keys.voicePrintsEnabled) }
-    }
-
     /// Read display names from the Zoom / Teams / Meet window through Accessibility.
     var readNamesFromMeetingWindow: Bool {
         didSet { defaults.set(readNamesFromMeetingWindow, forKey: Keys.readNamesFromMeetingWindow) }
@@ -71,7 +65,6 @@ final class NotetakerSettings {
         /// carried over, so every install starts from "wait for a click".
         static let oldCountdownSeconds = "notetaker.countdownSeconds"
         static let keepAudioByDefault = "notetaker.keepAudioByDefault"
-        static let voicePrintsEnabled = "notetaker.voicePrintsEnabled"
         static let readNamesFromMeetingWindow = "notetaker.readNamesFromMeetingWindow"
         static let useCalendar = "notetaker.useCalendar"
         static let retentionDays = "notetaker.retentionDays"
@@ -87,7 +80,6 @@ final class NotetakerSettings {
         // stopping at once.
         autoRecordSeconds = DetectionOffer.storedDelay(defaults.integer(forKey: Keys.autoRecordSeconds))
         keepAudioByDefault = defaults.object(forKey: Keys.keepAudioByDefault) as? Bool ?? false
-        voicePrintsEnabled = defaults.object(forKey: Keys.voicePrintsEnabled) as? Bool ?? false
         readNamesFromMeetingWindow = defaults.object(forKey: Keys.readNamesFromMeetingWindow) as? Bool ?? true
         useCalendar = defaults.object(forKey: Keys.useCalendar) as? Bool ?? true
         retentionDays = StoredSettings.meetingRetention(defaults.integer(forKey: Keys.retentionDays))

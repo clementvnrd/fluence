@@ -117,7 +117,7 @@ final class Settings {
     // MARK: FLU-5 text
 
     /// How much cleanup runs between the engine and the text field. Replaces the old
-    /// `cleanupEnabled` / `smartCleanup` switches, which are migrated once (see `init`).
+    /// `cleanupEnabled` switch, which is migrated once (see `init`).
     var cleanupLevel: CleanupLevel {
         didSet { defaults.set(cleanupLevel.rawValue, forKey: Keys.cleanupLevel) }
     }
@@ -126,19 +126,6 @@ final class Settings {
     /// Parakeet detect, and has cleanup detect each transcript's language.
     var dictationLanguage: DictationLanguage {
         didSet { defaults.set(dictationLanguage.rawValue, forKey: Keys.dictationLanguage) }
-    }
-
-    /// The writing style per kind of app, applied at cleanup level High only.
-    var styles: [AppCategory: WritingStyle] {
-        didSet {
-            for (category, style) in styles {
-                defaults.set(style.rawValue, forKey: Keys.style(category))
-            }
-        }
-    }
-
-    func style(for category: AppCategory) -> WritingStyle {
-        styles[category] ?? category.defaultStyle
     }
 
     /// Re-read the text field after typing and offer, never add, words the user corrected.
@@ -171,12 +158,6 @@ final class Settings {
     /// The Command Mode shortcut.
     var commandModeKey: PushToTalkKey {
         didSet { defaults.set(commandModeKey.rawValue, forKey: Keys.commandModeKey) }
-    }
-
-    /// Offer names, acronyms and technical terms for the dictionary once dictated three times
-    /// over two days, counted in memory only (`FrequentTerms`). Off by default (opt-in).
-    var learnFrequentTerms: Bool {
-        didSet { defaults.set(learnFrequentTerms, forKey: Keys.learnFrequentTerms) }
     }
 
     // MARK: end Clement's switches
@@ -225,8 +206,6 @@ final class Settings {
         static let cleanupEnabled = "cleanupEnabled"
         static let soundEnabled = "soundEnabled"
         static let pauseMediaWhileDictating = "pauseMediaWhileDictating"
-        /// Legacy (before FLU-5), as above.
-        static let smartCleanup = "smartCleanup"
         static let compareMode = "compareMode"
         static let cloudProvider = "cloudProvider"
         static let historyRetention = "historyRetention"
@@ -241,13 +220,11 @@ final class Settings {
         /// Clement's build stored the language here, as "fr-FR", "en-US", "auto" or "system".
         static let legacyLanguage = "language"
         static let learnFromEdits = "learnFromEdits"
-        static func style(_ category: AppCategory) -> String { "style.\(category.rawValue)" }
         // Clement's switches
         static let appAwareStylesEnabled = "appAwareStylesEnabled"
         static let snippetsEnabled = "snippetsEnabled"
         static let commandModeEnabled = "commandModeEnabled"
         static let commandModeKey = "commandModeKey"
-        static let learnFrequentTerms = "learnFrequentTerms"
     }
 
     private init() {
@@ -261,17 +238,15 @@ final class Settings {
 
         // MARK: FLU-5 text
         // The level is stored as soon as it is first derived, so the migration from the two
-        // old switches runs exactly once and a later change to them can't override it. The
-        // old keys are left in place: a downgraded build still finds what it expects.
-        if let level = CleanupLevel(rawValue: defaults.string(forKey: Keys.cleanupLevel) ?? "") {
+        // old switch runs exactly once and a later change to it can't override it. The old
+        // keys are left in place: a downgraded build still finds what it expects. A stored
+        // Moyen or Élevé reads as Léger (FLU-158) and is left as stored too.
+        if let level = CleanupLevel.stored(defaults.string(forKey: Keys.cleanupLevel)) {
             cleanupLevel = level
         } else {
             // Through a local: reading the @Observable property back would touch `self`
             // before every stored property is set.
-            let migrated = CleanupLevel.migrated(
-                cleanupEnabled: defaults.object(forKey: Keys.cleanupEnabled) as? Bool,
-                smartCleanup: defaults.object(forKey: Keys.smartCleanup) as? Bool
-            )
+            let migrated = CleanupLevel.migrated(cleanupEnabled: defaults.object(forKey: Keys.cleanupEnabled) as? Bool)
             cleanupLevel = migrated
             defaults.set(migrated.rawValue, forKey: Keys.cleanupLevel)
         }
@@ -285,12 +260,6 @@ final class Settings {
             dictationLanguage = migrated
             defaults.set(migrated.rawValue, forKey: Keys.dictationLanguage)
         }
-        var styles: [AppCategory: WritingStyle] = [:]
-        for category in AppCategory.allCases {
-            styles[category] = WritingStyle(rawValue: defaults.string(forKey: Keys.style(category)) ?? "")
-                ?? category.defaultStyle
-        }
-        self.styles = styles
         learnFromEdits = defaults.object(forKey: Keys.learnFromEdits) as? Bool ?? false
         // MARK: end FLU-5 text
 
@@ -299,7 +268,6 @@ final class Settings {
         commandModeEnabled = defaults.object(forKey: Keys.commandModeEnabled) as? Bool ?? true
         let rawCommand = defaults.string(forKey: Keys.commandModeKey) ?? PushToTalkKey.commandOption.rawValue
         commandModeKey = PushToTalkKey(rawValue: rawCommand) ?? .commandOption
-        learnFrequentTerms = defaults.object(forKey: Keys.learnFrequentTerms) as? Bool ?? false
 
         #if !FLUENCE_WITHOUT_WISPR
         compareMode = defaults.object(forKey: Keys.compareMode) as? Bool ?? false
@@ -314,9 +282,6 @@ final class Settings {
         // MARK: FLU-5 input
         lastTranscriptShortcuts = defaults.object(forKey: Keys.lastTranscriptShortcuts) as? Bool ?? true
     }
-
-    /// The level that actually runs (kept as the one place the cleanup level is read).
-    var effectiveCleanupLevel: CleanupLevel { cleanupLevel }
 
     /// Quick language switch (⌥L, the HUD pill): Français ⇄ English.
     func toggleLanguage() {

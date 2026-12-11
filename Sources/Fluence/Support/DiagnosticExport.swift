@@ -87,13 +87,12 @@ enum DiagnosticExport {
     private static func settings() -> [(String, String)] {
         let settings = Settings.shared
         let notetaker = NotetakerSettings.shared
-        var values: [(String, String)] = [
+        let values: [(String, String)] = [
             ("engine", settings.activeEngine.rawValue),
             ("compareMode", flag(settings.compareMode)),
             // The mode only: the key never leaves the Keychain.
             ("cloudProvider", settings.cloudProvider?.rawValue ?? "none"),
             ("cleanupLevel", settings.cleanupLevel.rawValue),
-            ("effectiveCleanupLevel", settings.effectiveCleanupLevel.rawValue),
             ("dictationLanguage", settings.dictationLanguage.rawValue),
             ("pushToTalkKey", settings.pushToTalkKey.rawValue),
             // A device UID can carry the device's name: only whether one was chosen.
@@ -103,7 +102,6 @@ enum DiagnosticExport {
             ("snippets", flag(settings.snippetsEnabled)),
             ("commandMode", flag(settings.commandModeEnabled)),
             ("commandModeKey", settings.commandModeKey.rawValue),
-            ("learnFrequentTerms", flag(settings.learnFrequentTerms)),
             ("sound", flag(settings.soundEnabled)),
             ("pauseMedia", flag(settings.pauseMediaWhileDictating)),
             ("historyRetention", settings.historyRetention.rawValue),
@@ -112,15 +110,11 @@ enum DiagnosticExport {
             ("notetaker.detectMeetings", flag(notetaker.detectMeetings)),
             ("notetaker.autoRecordSeconds", String(notetaker.autoRecordSeconds)),
             ("notetaker.keepAudioByDefault", flag(notetaker.keepAudioByDefault)),
-            ("notetaker.voicePrints", flag(notetaker.voicePrintsEnabled)),
             ("notetaker.readNamesFromMeetingWindow", flag(notetaker.readNamesFromMeetingWindow)),
             ("notetaker.useCalendar", flag(notetaker.useCalendar)),
             ("notetaker.retentionDays", notetaker.retentionDays.map(String.init) ?? "keep"),
             ("notetaker.maxDurationMinutes", String(notetaker.maxDurationMinutes)),
         ]
-        for category in AppCategory.allCases {
-            values.append(("style.\(category.rawValue)", settings.style(for: category).rawValue))
-        }
         return values
     }
 

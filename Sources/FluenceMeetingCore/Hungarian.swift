@@ -2,9 +2,9 @@ import Foundation
 
 /// Minimum-cost assignment (Kuhn–Munkres, O(n³)) on a rectangular cost matrix.
 ///
-/// Used to match remote voices to names: each voice gets at most one name, each name at
-/// most one voice, and the total cost is minimal — unlike greedy "best match first", which
-/// can hand the second voice a poor name because the first took its good one.
+/// Each row gets at most one column, each column at most one row, and the total cost is
+/// minimal — unlike greedy "best match first". Used by the meetings bench's speaker mapping
+/// (`bench/meetings`, DER); the voice-print naming that also used it was removed (FLU-158).
 public enum Hungarian {
     /// - Parameter cost: `rows × columns`, every row the same length. Finite values only.
     /// - Returns: for each row, the assigned column, or `nil` when there are more rows than

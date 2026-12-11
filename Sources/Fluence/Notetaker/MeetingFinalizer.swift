@@ -18,8 +18,7 @@ extension MeetingAudioSpoolReader: AudioSampleSource {}
 /// 2. Attribute each system word to the voice most active over it, split segments where
 ///    the voice changes, relabel `S1…Sn` by first appearance (`SpeakerAssignment`).
 /// 3. Merge with the mic transcript, dropping mic echoes (`TranscriptMerger`).
-/// 4. Name the voices: meeting window, then voice prints (opt-in), then the calendar by
-///    elimination (`SpeakerNaming`).
+/// 4. Name the voices: meeting window, then the calendar by elimination (`SpeakerNaming`).
 ///
 /// Without system audio (tap denied, or a mic-only call) step 1 is skipped and remote
 /// speech stays "Others".
@@ -53,13 +52,11 @@ enum MeetingFinalizer {
 
     struct Output: Sendable {
         var meeting: Meeting
-        /// `S1…Sn` → voice embedding, for voice-print matching and enrolment.
-        var voices: [String: [Float]]
         /// FLU-147: why a meeting recorded in Précis was transcribed on the Mac after all.
         var cloudFallback: CloudError?
     }
 
-    /// Steps 1–3. Naming needs the voice-print store (main actor), so it is separate.
+    /// Steps 1–3. Naming reads the main actor's state, so it is separate.
     static func attribute(_ input: Input) async -> Output {
         var meeting = input.meeting
         var mic = meeting.segments.filter { $0.source == .microphone }
@@ -109,7 +106,6 @@ enum MeetingFinalizer {
                         window list \(input.windowRoster.isComplete ? "complete" : "not trusted", privacy: .public))
                         """)
                     turns = consolidated.turns
-                    rawEmbeddings = consolidated.embeddings
                 }
             } catch {
                 Log.speech.error("diarization failed, remote speech stays unattributed: \(error.localizedDescription, privacy: .public)")
@@ -136,12 +132,7 @@ enum MeetingFinalizer {
             speakers.append(.others)
         }
         meeting.speakers = speakers
-
-        var voices: [String: [Float]] = [:]
-        for (raw, label) in attribution.labels {
-            if let embedding = rawEmbeddings[raw] { voices[label] = embedding }
-        }
-        return Output(meeting: meeting, voices: voices, cloudFallback: cloudFallback)
+        return Output(meeting: meeting, cloudFallback: cloudFallback)
     }
 
     /// `S2` before `S10`.
@@ -188,15 +179,10 @@ enum MeetingFinalizer {
     @MainActor
     static func name(_ output: Output, window: ParticipantRoster) -> Meeting {
         var meeting = output.meeting
-        var similarity: [String: [String: Double]] = [:]
-        if NotetakerSettings.shared.voicePrintsEnabled, !meeting.attendees.isEmpty {
-            similarity = VoicePrintStore.shared.similarities(for: output.voices, allowedNames: meeting.attendees)
-        }
         let candidates = SpeakerNaming.Candidates(
             windowParticipants: window.names,
             windowListComplete: window.isComplete,
-            attendees: meeting.attendees,
-            voicePrintSimilarity: similarity
+            attendees: meeting.attendees
         )
         meeting.speakers = SpeakerNaming.name(meeting.speakers, candidates: candidates)
         return meeting
