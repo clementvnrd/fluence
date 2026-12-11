@@ -14,8 +14,7 @@ struct CorrectionQuickSheet: View {
     @State private var unchecked: Set<EditLearner.Proposal.ID> = []
     @State private var hasSaved = false
 
-    init(initialText: String? = nil) {
-        let text = initialText ?? AutoLearningEngine.shared.lastInjectedText
+    init(initialText text: String) {
         _originalText = State(initialValue: text)
         _editedText = State(initialValue: text)
     }

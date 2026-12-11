@@ -40,12 +40,6 @@ public enum UpdateMenuItem: Equatable, Sendable {
         }
     }
 
-    /// « Rechercher des mises à jour… » at the bottom of the menu: only while the top item
-    /// is hidden in a build that has an updater, so the menu never offers both.
-    public static func showsCheckForUpdates(updaterRunning: Bool, readyVersion: String?) -> Bool {
-        updaterRunning && resolve(updaterRunning: true, readyVersion: readyVersion, recording: .none) == .hidden
-    }
-
     public var isVisible: Bool { self != .hidden }
 
     /// Clickable only when nothing records: never install in the middle of a recording.

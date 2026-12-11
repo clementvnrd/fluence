@@ -15,14 +15,3 @@ struct MeetingsCommands: Commands {
         }
     }
 }
-
-/// The same entry in the menu-bar menu.
-struct MeetingsMenuButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Réunions…") {
-            MainNavigation.shared.show(.meetings, openWindow: openWindow)
-        }
-    }
-}

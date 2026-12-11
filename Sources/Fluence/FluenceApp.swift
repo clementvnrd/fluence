@@ -45,13 +45,6 @@ struct FluenceApp: App {
             MeetingsCommands()
         }
 
-        // Clement's quick correction window: fix the last dictation and teach the dictionary.
-        Window(AppDelegate.correctionTitle, id: "correction") {
-            CorrectionQuickSheet()
-        }
-        .defaultSize(width: 480, height: 320)
-        .windowResizability(.contentSize)
-
         // Spelled with its module: inside this app, a bare `Settings` is our own preferences
         // type, which shadows SwiftUI's scene.
         SwiftUI.Settings {
@@ -59,8 +52,8 @@ struct FluenceApp: App {
         }
         .windowStyle(.hiddenTitleBar)
 
-        // Where Fluence lives with its window closed (FLU-59): status, the settings that matter
-        // while working elsewhere, and « Ouvrir Fluence ».
+        // Where Fluence lives with its window closed (FLU-59): dictation, meetings, micro,
+        // language and « Ouvrir Fluence » (FLU-158).
         MenuBarExtra {
             MenuContent(controller: delegate.controller)
         } label: {
@@ -82,7 +75,6 @@ struct FluenceApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Window titles, also used to find the windows from AppKit.
     static let mainTitle = "Fluence"
-    static let correctionTitle = "Auto-Apprentissage"
     static let comparisonTitle = "Comparaison des moteurs"
 
     let controller = DictationController()
@@ -306,20 +298,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// « Rechercher des mises à jour… », or « Installer Fluence x.y.z… » once a new version is
-/// downloaded (FLU-26). Hidden in a build without an update feed.
-///
-/// In the menu bar menu (FLU-80) it is only « Rechercher des mises à jour… »: a waiting
-/// version has its own item at the top instead (`UpdateReadyMenuItem`).
+/// downloaded (FLU-26), in the app menu. Hidden in a build without an update feed.
 private struct UpdateMenuButton: View {
-    var inMenuBar = false
     private let updater = AppUpdater.shared
 
     var body: some View {
-        if inMenuBar {
-            if UpdateMenuItem.showsCheckForUpdates(updaterRunning: updater.isRunning, readyVersion: updater.readyVersion) {
-                Button("Rechercher des mises à jour…") { updater.checkNow() }
-            }
-        } else if updater.isRunning {
+        if updater.isRunning {
             Button(updater.readyVersion.map { "Installer Fluence \($0)…" } ?? "Rechercher des mises à jour…") {
                 updater.checkNow()
             }
@@ -359,6 +343,8 @@ private struct UpdateReadyMenuItem: View {
     }
 }
 
+/// The menu bar menu (FLU-158): what is done every day, plus rows at the top only while
+/// something needs the user. One-time settings live in Réglages.
 private struct MenuContent: View {
     @Bindable var controller: DictationController
     @State private var settings = Settings.shared
@@ -369,122 +355,120 @@ private struct MenuContent: View {
     /// FLU-29: the same download as Réglages › Transcription and the onboarding.
     private var parakeetItemTitle: String {
         if let fraction = download.fraction { return "Téléchargement de Parakeet… " + FrenchFormat.percent(fraction) }
-        return download.isReady ? "Modèles Parakeet installés ✓" : "Télécharger les modèles Parakeet…"
+        return "Télécharger les modèles Parakeet…"
     }
 
     var body: some View {
-        // FLU-158: the microphone, to switch it in one click.
-        MenuBarMicrophoneMenu()
-        Divider()
-
         // FLU-80: a downloaded update, alone in its section.
         UpdateReadyMenuItem()
 
-        // FLU-59: the way back to the app from the menu bar, first and plain.
-        Button {
-            AppPresence.shared.showMainWindow(openWindow: openWindow)
-        } label: {
-            Label("Ouvrir Fluence", systemImage: "macwindow")
+        let accessibility = Permissions.accessibilityState
+        let microphoneMissing = !Permissions.hasMicrophone
+        let problem = RunStore.shared.problem
+        switch accessibility {
+        case .wedged:
+            // FLU-37: the onboarding's « Réparer l'Accessibilité » page.
+            Button { OnboardingWindow.shared.show() } label: {
+                Label("Réparer l'Accessibilité…", systemImage: "exclamationmark.triangle")
+            }
+        case .missing:
+            Button { Permissions.openAccessibilitySettings() } label: {
+                Label("Autoriser l'Accessibilité…", systemImage: "exclamationmark.triangle")
+            }
+        case .granted:
+            EmptyView()
+        }
+        if microphoneMissing {
+            Button {
+                // Never asked yet: Fluence is not in the pane, so ask (as the onboarding does).
+                if Permissions.microphoneUndecided {
+                    Task { _ = await Permissions.requestMicrophone() }
+                } else {
+                    Permissions.openMicrophoneSettings()
+                }
+            } label: {
+                Label("Autoriser le micro…", systemImage: "exclamationmark.triangle")
+            }
+        }
+        // Until Parakeet is on disk Apple stands in. Downloading ~600 MB on the first hold would
+        // look like a hang: only when the user asks, here, in Réglages or the onboarding (FLU-29).
+        if !download.isReady {
+            Button { download.start() } label: {
+                Label(parakeetItemTitle, systemImage: "square.and.arrow.down")
+            }
+            .disabled(download.isDownloading)
+        }
+        if let problem {
+            Text(problem).font(.caption)
+        }
+        if accessibility != .granted || microphoneMissing || !download.isReady || problem != nil {
+            Divider()
         }
 
-        Divider()
-
-        Button(controller.state.isActive ? "⏹ Arrêter la dictée" : "Démarrer la dictée") {
+        Button {
             if controller.state.isActive {
                 controller.stopButtonRecording()
             } else {
                 controller.startButtonRecording()
             }
+        } label: {
+            if controller.state.isActive {
+                Label("Arrêter la dictée", systemImage: "stop.circle")
+            } else {
+                Image(systemName: "mic")
+                Text("Démarrer la dictée")
+                Text("Ou maintenir \(ShortcutLabel.display(settings.pushToTalkKey.shortName))")
+            }
         }
 
-        Text("Maintenir \(ShortcutLabel.display(settings.pushToTalkKey.shortName)) pour dicter")
+        // MARK: Notetaker (capture)
+        MeetingMenuItems(controller: MeetingController.shared)
+        // MARK: end Notetaker (capture)
 
         Divider()
 
-        Picker("Langue", selection: Binding(
+        // FLU-158: the microphone, to switch it in one click.
+        MenuBarMicrophoneMenu()
+
+        Picker(selection: Binding(
             get: { settings.dictationLanguage },
             set: { language in
                 settings.dictationLanguage = language
                 settings.prewarmCurrentEngine()
             }
         )) {
+            Text("Auto").tag(DictationLanguage.auto)
             Text("Français").tag(DictationLanguage.french)
             Text("English").tag(DictationLanguage.english)
-            Text("Auto").tag(DictationLanguage.auto)
             if ![.french, .english, .auto].contains(settings.dictationLanguage) {
                 Text(settings.dictationLanguage.displayName).tag(settings.dictationLanguage)
             }
+        } label: {
+            Label("Langue : \(settings.dictationLanguage.displayName)", systemImage: "globe")
         }
-
-        Button("Basculer la langue (\(settings.dictationLanguage.shortDisplay))") {
-            settings.toggleLanguage()
-        }
-        .keyboardShortcut("l", modifiers: .option)
-
-        Picker("Raccourci Push-to-talk", selection: Binding(
-            get: { settings.pushToTalkKey },
-            set: { key in
-                // FLU-37: never the Command Mode key (the list below leaves it out already).
-                guard key == settings.pushToTalkKey || ShortcutChoice.refusal(key, isCommand: false) == nil else {
-                    NSSound.beep()
-                    return
-                }
-                settings.pushToTalkKey = key
-                // The event tap listens for one key; move it to the new one.
-                controller.reloadHotkey()
-            }
-        )) {
-            if !PushToTalkKey.allCases.contains(settings.pushToTalkKey) {
-                Text(settings.pushToTalkKey.displayName).tag(settings.pushToTalkKey)
-            }
-            ForEach(PushToTalkKey.allCases.filter { $0 == settings.pushToTalkKey || ShortcutChoice.refusal($0, isCommand: false) == nil }, id: \.self) { key in
-                Text(key.displayName).tag(key)
-            }
-        }
-
-        #if !FLUENCE_WITHOUT_WISPR
-        Toggle("Mode comparaison", isOn: $settings.compareMode)
-        #endif
-
-        // FLU-134: in Précis the voice goes to the cloud (never in compare mode).
-        if let sent = settings.sentCloud {
-            Text("Voix : \(sent.displayName)")
-        }
-
-        // MARK: FLU-5 text
-        Picker("Nettoyage", selection: $settings.cleanupLevel) {
-            ForEach(CleanupLevel.allCases, id: \.self) { level in
-                Text(level.title).tag(level)
-            }
-        }
-        // MARK: end FLU-5 text
-
-        Toggle("Formatage code & terminaux", isOn: $settings.appAwareStylesEnabled)
-        Toggle("Snippets vocaux", isOn: $settings.snippetsEnabled)
-        Toggle("Mode Commande (\(ShortcutLabel.display(settings.commandModeKey.shortName)))", isOn: Binding(
-            get: { settings.commandModeEnabled },
-            set: { on in
-                if on { ShortcutChoice.enableCommandMode() } else { settings.commandModeEnabled = false }
-                controller.reloadHotkey()
-            }
-        ))
-        Toggle("Son", isOn: $settings.soundEnabled)
+        .pickerStyle(.menu)
 
         Divider()
 
-        // MARK: Notetaker (capture)
-        MeetingMenuItems(controller: MeetingController.shared)
-        Divider()
-        // MARK: end Notetaker (capture)
+        // FLU-59: the way back to the app from the menu bar.
+        Button {
+            AppPresence.shared.showMainWindow(openWindow: openWindow)
+        } label: {
+            Label("Ouvrir Fluence", systemImage: "macwindow")
+        }
 
-        Button("Corriger la dernière dictée…") {
+        Button {
             AppPresence.shared.becomeRegular()
-            openWindow(id: "correction")
+            openSettings()
             NSApp.activate(ignoringOtherApps: true)
+        } label: {
+            Label("Réglages…", systemImage: "gearshape")
         }
-        .keyboardShortcut(.delete, modifiers: .option)
+        .keyboardShortcut(",", modifiers: .command)
 
         #if !FLUENCE_WITHOUT_WISPR
+        Divider()
+        Toggle("Mode comparaison", isOn: $settings.compareMode)
         Button("Afficher la comparaison des moteurs") {
             AppPresence.shared.becomeRegular()
             openWindow(id: "comparison")
@@ -493,52 +477,11 @@ private struct MenuContent: View {
         .keyboardShortcut("d")
         #endif
 
-        // MARK: Notetaker (library)
-        MeetingsMenuButton()
-
-        // Downloading ~600 MB on the first hold would look like a hang: it is done only when
-        // the user asks for it, here, in Réglages or in the onboarding (FLU-29).
-        Button(parakeetItemTitle) { download.start() }
-            .disabled(download.isDownloading || download.isReady)
-
-        if let problem = RunStore.shared.problem {
-            Text(problem).font(.caption)
-        }
-
-        // MARK: FLU-5 input
-        Button("Configurer Fluence…") { OnboardingWindow.shared.show() }
-        UpdateMenuButton(inMenuBar: true)
-
-        switch Permissions.accessibilityState {
-        case .wedged:
-            // FLU-37: the onboarding's « Réparer l'Accessibilité » page.
-            Button("Réparer l'Accessibilité…") { OnboardingWindow.shared.show() }
-        case .missing:
-            Button("Autoriser l'Accessibilité…") { Permissions.openAccessibilitySettings() }
-        case .granted:
-            EmptyView()
-        }
-        if !Permissions.hasMicrophone {
-            // Never asked yet: Fluence is not in the pane, so ask (as the onboarding does).
-            Button("Autoriser le micro…") {
-                if Permissions.microphoneUndecided {
-                    Task { _ = await Permissions.requestMicrophone() }
-                } else {
-                    Permissions.openMicrophoneSettings()
-                }
-            }
-        }
-
         Divider()
 
-        Button("Réglages…") {
-            AppPresence.shared.becomeRegular()
-            openSettings()
-            NSApp.activate(ignoringOtherApps: true)
+        Button { NSApp.terminate(nil) } label: {
+            Label("Quitter Fluence", systemImage: "power")
         }
-        .keyboardShortcut(",", modifiers: .command)
-
-        Button("Quitter Fluence") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
+        .keyboardShortcut("q")
     }
 }
