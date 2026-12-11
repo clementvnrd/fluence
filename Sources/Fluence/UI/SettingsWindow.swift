@@ -410,7 +410,7 @@ struct ShortcutRecorder: View {
     }
 }
 
-/// Every gesture of the shortcuts; also on the onboarding's last page.
+/// Every gesture of the shortcuts; also behind the onboarding's « Tous les raccourcis ».
 struct ShortcutLegend: View {
     @State private var settings = Settings.shared
 

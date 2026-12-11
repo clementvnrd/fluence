@@ -28,16 +28,18 @@ Les libellés peuvent varier légèrement d'une version de macOS à l'autre. Si 
 
 ## 3. Les autorisations
 
-Au premier lancement, une fenêtre **Configurer Fluence** vous guide : une autorisation après l'autre, avec un bouton qui ouvre le bon réglage et un voyant qui s'allume quand c'est fait.
+Au premier lancement, une fenêtre **Configurer Fluence** vous guide en cinq étapes : **Autorisations**, **Micro**, **Raccourcis**, **Essayer** et **Réunions** (facultative).
 
 | Autorisation | Pourquoi | Obligatoire ? |
 |---|---|---|
 | **Accessibilité** | Écrire le texte dicté dans l'app où vous êtes | Oui |
 | **Micro** | Entendre votre voix | Oui |
-| **Réunions** (son des appels) | Enregistrer l'autre côté d'un appel, seulement pendant une prise de notes | Non |
-| **Calendrier** | Donner un titre aux notes d'une réunion | Non |
+| **Calendrier** | Donner un titre aux notes d'une réunion | Non (étape Réunions) |
+| **Son des appels** | Enregistrer l'autre côté d'un appel, seulement pendant une prise de notes | Non : macOS le demande au premier appel |
 
 Pour *Accessibilité*, Fluence ouvre la liste de macOS : activez l'interrupteur à côté de Fluence. La fenêtre de configuration passe à la suite toute seule.
+
+À l'étape **Micro**, gardez **Automatique** ou choisissez un appareil : parlez, la barre doit bouger. À l'étape **Raccourcis**, maintenez chaque raccourci : « Reçu » s'affiche (rien n'est dicté à ce moment-là).
 
 ## 4. La première dictée
 

@@ -112,6 +112,9 @@ final class DictationController {
     private(set) var sessionEngine: SpeechEngineChoice?
     /// FLU-129: the cloud the dictation's text is expected from (cloud on), for the capsule.
     private(set) var sessionCloud: CloudProvider?
+    /// FLU-158: set while the onboarding's « Raccourcis » step is on screen. A press of either
+    /// shortcut is reported here (`true` for Command Mode) and starts no dictation.
+    @ObservationIgnored var shortcutProbe: ((_ command: Bool) -> Void)?
     /// FLU-129: who wrote the text of the dictation ending now, once known; the capsule's badge.
     private(set) var writtenBy: CloudFallback.Writer?
     /// FLU-129: how much longer the capsule stays on the typed text (`CloudFallback.badgeHold`).
@@ -1354,6 +1357,11 @@ extension DictationController {
     fileprivate func handleGesture(_ action: PushToTalkGesture.Action) {
         switch action {
         case .start(let command):
+            if let shortcutProbe {
+                hotkey.sessionEnded()
+                shortcutProbe(command)
+                return
+            }
             // A press while the last dictation is still finishing does nothing, as before;
             // the gesture machine must then ignore that press's release too.
             guard session == nil else {

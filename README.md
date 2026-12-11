@@ -39,10 +39,14 @@ It needs two permissions for normal use, granted by you in a macOS prompt or Sys
 | **Accessibility** | System Settings ▸ Privacy & Security ▸ Accessibility | The AX text insert and ⌘V paste; the event tap for Esc, ⌃⌘V/⌃⌘C and modifier-only shortcuts |
 | **Microphone** | The macOS prompt, the first time Fluence needs it (after a refusal: System Settings) | Recording your voice, for dictation and for the meeting notes |
 
-On first launch a **Set up Fluence** window walks through both, plus the two optional grants
-the meeting notes use (System Audio Recording, Calendar): what each is for, a lamp that lights
-when it is on, one button to the right System Settings pane, and it moves on by itself once a
-grant lands. Reopen it any time from Réglages › À propos: *Assistant de configuration*
+On first launch a **Set up Fluence** window walks through five steps (FLU-158): *Autorisations*
+(both grants on one page, moving on by itself once they land, with « Réparer » for a stuck
+Accessibility grant), *Micro* (« Automatique » or a device, with a live level on the chosen
+one), *Raccourcis* (both shortcuts, recorded in place and tested by holding them — the hold
+starts no dictation there), *Essayer* (a real dictation typed into the page) and *Réunions*,
+optional (call detection, Calendar, and an import when another app's data is found).
+Parakeet's download runs on in the sidebar meanwhile. Reopen it any time from Réglages ›
+À propos: *Assistant de configuration*
 
 A shortcut with a key (the default **⌥ Espace**) is registered with Carbon and works at once,
 even before Accessibility is granted (the paste then goes through System Events); the event
