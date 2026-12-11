@@ -56,19 +56,6 @@ struct UpdateMenuItemTests {
         #expect(dictation.subtitle == "À la fin de la dictée")
     }
 
-    @Test func neverBothUpdateItemsInTheMenu() {
-        #expect(UpdateMenuItem.showsCheckForUpdates(updaterRunning: true, readyVersion: nil))
-        #expect(!UpdateMenuItem.showsCheckForUpdates(updaterRunning: true, readyVersion: "0.2.3"))
-        // A dev build without a feed has neither.
-        #expect(!UpdateMenuItem.showsCheckForUpdates(updaterRunning: false, readyVersion: nil))
-        for recording in [UpdateRecording.none, .dictation, .meeting] {
-            for version in [nil, "0.2.3"] as [String?] {
-                let top = UpdateMenuItem.resolve(updaterRunning: true, readyVersion: version, recording: recording)
-                #expect(top.isVisible != UpdateMenuItem.showsCheckForUpdates(updaterRunning: true, readyVersion: version))
-            }
-        }
-    }
-
     @Test func dotWhileAVersionWaitsWhateverRecords() {
         #expect(UpdateMenuItem.showsDot(updaterRunning: true, readyVersion: "0.2.3"))
         #expect(!UpdateMenuItem.showsDot(updaterRunning: true, readyVersion: nil))

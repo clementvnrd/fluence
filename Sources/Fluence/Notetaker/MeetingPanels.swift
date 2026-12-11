@@ -529,17 +529,27 @@ struct MeetingMenuItems: View {
     var body: some View {
         switch controller.state {
         case .recording:
-            Button("Arrêter la prise de notes") { controller.stop(reason: .user) }
-            Button("Afficher la transcription en direct") { controller.showLiveTranscript() }
+            Button { controller.stop(reason: .user) } label: {
+                Label("Arrêter la prise de notes", systemImage: "record.circle")
+            }
+            Button { controller.showLiveTranscript() } label: {
+                Label("Afficher la transcription en direct", systemImage: "text.bubble")
+            }
         case .processing:
             Text("Traitement de la réunion…")
-            Button("Prendre des notes de réunion") { controller.takeNotes() }
+            takeNotes
         case .failed(let message):
             Text(message)
             Button("Ignorer") { controller.dismissFailure() }
-            Button("Prendre des notes de réunion") { controller.takeNotes() }
+            takeNotes
         case .idle, .detected:
-            Button("Prendre des notes de réunion") { controller.takeNotes() }
+            takeNotes
+        }
+    }
+
+    private var takeNotes: some View {
+        Button { controller.takeNotes() } label: {
+            Label("Prendre des notes de réunion", systemImage: "person.2")
         }
     }
 }

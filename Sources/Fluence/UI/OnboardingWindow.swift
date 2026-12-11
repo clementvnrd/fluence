@@ -742,7 +742,7 @@ private struct OnboardingView: View {
                 body: Self.requiredGranted(model)
                     ? "Maintenez \(key) n'importe où et parlez. Ces raccourcis marchent dans toutes les apps :"
                     : "La dictée a besoin de l'Accessibilité et du micro. Revenez en arrière pour les activer, "
-                        + "ou rouvrez cette fenêtre depuis la barre des menus : Configurer Fluence…",
+                        + "ou plus tard depuis la barre des menus.",
                 facts: [],
                 action: nil
             )

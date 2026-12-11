@@ -815,8 +815,6 @@ final class DictationController {
         // The paste is awaited above: no `self.session` check would make sense after it, the
         // text has gone where it went.
         recordLatency(session, engineSeconds: engineSeconds)
-        // The last dictation, for « Corriger », and (opt-in) term learning. In memory only.
-        AutoLearningEngine.shared.recordInjectedText(output)
         lastTranscript = output  // MARK: FLU-5 input
         // The success sound only once the text has landed (FLU-27, FLU-29: after the paste).
         if outcome == .inserted, Settings.shared.soundEnabled { NSSound(named: "Pop")?.play() }

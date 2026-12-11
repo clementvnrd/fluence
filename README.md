@@ -42,7 +42,7 @@ It needs two permissions for normal use, granted by you in a macOS prompt or Sys
 On first launch a **Set up Fluence** window walks through both, plus the two optional grants
 the meeting notes use (System Audio Recording, Calendar): what each is for, a lamp that lights
 when it is on, one button to the right System Settings pane, and it moves on by itself once a
-grant lands. Reopen it any time from the menu bar: *Set up Fluence…*
+grant lands. Reopen it any time from Réglages › À propos: *Assistant de configuration*
 
 A shortcut with a key (the default **⌥ Espace**) is registered with Carbon and works at once,
 even before Accessibility is granted (the paste then goes through System Events); the event
@@ -145,7 +145,7 @@ a trigger still expands it. Sealed on disk like history.
 **Dictionary helpers.** *Learn from my corrections* (off by default) re-reads the text field for
 20 seconds after typing; when you correct a name Fluence wrote, the main window offers to
 add it. Nothing is added without you, nothing read is kept, password fields are never read.
-The *Corriger* button on a transcription (or ⌥⌫ from the menu bar) opens a sheet where you
+The *Corriger* button on a transcription opens a sheet where you
 fix the text; the changed words become dictionary corrections. *Lexique Tech* seeds the
 dictionary with developer vocabulary and franglais. *Apprendre les termes fréquents* and
 *Scanner un projet…* were removed (FLU-158).
@@ -258,7 +258,7 @@ Sources/
 │   ├── FluenceApp.swift     @main, AppDelegate, menu bar
 │   ├── Core/                DictationController, AudioCapture, AudioDevices (mic picker),
 │   │                        HotkeyMonitor + CarbonHotkey, TextInjector, CommandTarget,
-│   │                        AutoLearningEngine, EngineComparison (dev builds), WisprTrigger
+│   │                        EngineComparison (dev builds), WisprTrigger
 │   ├── Transcription/       TranscriptionEngine, ParakeetEngine, AppleSpeechEngine (stand-in),
 │   │                        CloudEngine, WisprReader
 │   ├── Formatting/          TextFormatter, FoundationModelFormatter (availability), DictationPipeline,
