@@ -149,6 +149,36 @@ struct DoNoHarmTests {
         "Le ticket JIRA:42 est fermé.",
         "Tape :wq pour sortir.",
         "Tu viens ? Super;)",
+        // The self-correction cues in their ordinary use (FLU-158): « enfin », « non »,
+        // « pardon », « ah non », « je veux dire » correct nothing here.
+        "Enfin bref, on en reparle demain.",
+        "C'est fini, enfin bref, on avance.",
+        "Je sais pas, enfin, je pense que c'est trop tôt.",
+        "Enfin, je pense que ça peut marcher.",
+        "On a fini, enfin !",
+        "Le film était bien, enfin le début.",
+        "Je l'ai mis dans le tiroir, enfin je crois.",
+        "C'est pour Paul, en fait pour son anniversaire.",
+        "Non mais sérieux, c'est pas possible.",
+        "Il a encore oublié, non mais sérieux.",
+        "Je dis non, c'est trop tard.",
+        "C'est non, c'est mardi.",
+        "Tu viens, non ?",
+        "Il fait beau, non, tu trouves pas ?",
+        "Je suis d'accord, non, pas du tout.",
+        "Pardon de te déranger, tu as deux minutes ?",
+        "Je reviens de Paris, pardon de te déranger.",
+        "Il y en a trois, pardon, je recompte.",
+        "Ah non, ça c'est pas possible.",
+        "On part lundi, ah non ça c'est pas possible.",
+        "Je veux dire quelque chose avant la réunion.",
+        "Attends, je veux dire quelque chose.",
+        // Commas that are no restart: a list, an aside, an emphatic pronoun (FLU-158).
+        "Je viens, je vois, je repars.",
+        "Je pense à, je ne sais pas, plein de choses.",
+        "Je vais voir avec, je pense, Marc.",
+        "Nous, nous sommes prêts.",
+        "Allez, allez, on y va.",
     ]
 
     /// French typed into a terminal or an editor: Clement's prompts to Claude Code (FLU-30, F6).
@@ -228,6 +258,41 @@ struct DoNoHarmTests {
     ])
     func intendedRepairsStillHappen(_ said: String, _ language: DictationLanguage, _ typed: String) {
         #expect(Self.words(Self.light(said, language)) == typed)
+    }
+
+    /// Wispr-style self-corrections and restarts (FLU-158, Clement: « lundi 14 h ah non en fait
+    /// 13 h 30 » must type « lundi 13 h 30 »), as Parakeet writes them, its commas included.
+    @Test(arguments: [
+        ("vas-y let's go lundi 14 h ah non en fait 13 h 30", "Vas-y let's go lundi 13 h 30."),
+        ("on se retrouve à 14h ah non en fait 13h30 devant la salle", "On se retrouve à 13 h 30 devant la salle."),
+        ("le rendez-vous est jeudi, enfin non, vendredi matin", "Le rendez-vous est vendredi matin."),
+        ("il faut prévoir 50, pardon 60 personnes", "Il faut prévoir 60 personnes."),
+        ("envoie le devis à Thomas, euh non, à Sophie", "Envoie le devis à Sophie."),
+        ("la réunion dure une heure, non, une heure et demie", "La réunion dure une heure et demie."),
+        ("on part le 12, non attends, le 15 mars", "On part le 15 mars."),
+        ("réserve pour quatre, ou plutôt cinq personnes", "Réserve pour cinq personnes."),
+        ("le train part à 8h, je veux dire 9h", "Le train part à 9 h."),
+        ("le fichier est dans le dossier projets, enfin dans le dossier archives", "Le fichier est dans le dossier archives."),
+        ("mets-le en rouge, non, en bleu", "Mets-le en bleu."),
+        ("on a 3 bugs, en fait 4", "On a 4 bugs."),
+        ("le budget est de 300 euros, pardon 400", "Le budget est de 400 €."),
+        ("appelle-moi demain, ah non, après-demain", "Appelle-moi après-demain."),
+        ("on se voit mardi, non, mercredi à 14h", "On se voit mercredi à 14 h."),
+        ("envoie ça à Paul, non attends, à Marie", "Envoie ça à Marie."),
+        ("le call est à 15h, enfin 16h", "Le call est à 16 h."),
+        ("ça coûte 20, je voulais dire, 30 euros par mois", "Ça coûte 30 € par mois."),
+        // Restarts.
+        ("je vais, je vais lui écrire un mail ce soir", "Je vais lui écrire un mail ce soir."),
+        ("est-ce que tu, est-ce que tu peux relire le doc ?", "Est-ce que tu peux relire le doc ?"),
+        ("Est-ce que tu... est-ce que tu peux relire le doc ?", "Est-ce que tu peux relire le doc ?"),
+        ("il faut, euh, il faut qu'on relance le build", "Il faut qu'on relance le build."),
+        ("on a vu que le, le pipeline était cassé", "On a vu que le pipeline était cassé."),
+        ("le problème c'est que, enfin le vrai problème c'est le délai", "Le vrai problème c'est le délai."),
+        ("on pourrait, non, on doit absolument finir avant vendredi", "On doit absolument finir avant vendredi."),
+        ("j'ai parlé à, j'ai écrit à la banque hier", "J'ai écrit à la banque hier."),
+    ])
+    func selfCorrectionsAndRestarts(_ said: String, _ typed: String) {
+        #expect(Self.words(Self.light(said, .french)) == typed)
     }
 
     // MARK: - FLU-30
