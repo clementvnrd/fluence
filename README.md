@@ -180,8 +180,8 @@ dictionary with developer vocabulary and franglais. *Apprendre les termes fréqu
 
 Network — every outgoing connection, and nothing else:
 
-* **Speech models, once, on first use**, from Hugging Face: Parakeet (asked for in the
-  onboarding, Réglages or the menu) and the meeting models (voice activity, speaker separation) at the first meeting. Apple's
+* **Speech models, once**, from Hugging Face: Parakeet (downloaded at launch whenever it is
+  missing, FLU-158) and the meeting models (voice activity, speaker separation) at the first meeting. Apple's
   French speech asset is downloaded by macOS itself.
 * **Updates** (every build except a test copy or `FEED_URL=`, FLU-26): the feed baked into the app (`SUFeedURL`) is read
   at launch and once a day, then the new version's archive is downloaded. No system profile is
@@ -286,7 +286,7 @@ Sources/
 |---|---|---|
 | Role | the engine, for dictation and meetings | stand-in until Parakeet is downloaded, and the retry when Parakeet fails |
 | Dependency | SwiftPM | none (macOS 26) |
-| Model download | ~600 MB, first use, on the user's click | OS-managed |
+| Model download | ~600 MB, once, started at launch when missing | OS-managed |
 | French, words wrong (FLU-24 bench, M2) | **6.7 % / 11.5 %**, 100× real time | 7.6 % clean, 24 % tech words via webcam |
 | Live text while speaking | no (on release) | yes |
 | Languages | 25 European, auto-detected | the Mac's language |

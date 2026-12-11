@@ -172,7 +172,7 @@ actor ParakeetModels {
     }
 
     /// FLU-29: fetches the model's files — only that, no loading — reporting 0…1 of the bytes.
-    /// Only ever called by `ParakeetDownload`, i.e. after the user asked for it. Cancelling the
+    /// Only ever called by `ParakeetDownload`, never at a key-down. Cancelling the
     /// calling task stops it; FluidAudio resumes the partial files on the next attempt.
     nonisolated static func download(progress: @escaping @Sendable (Double) -> Void) async throws {
         let root = MLModelConfigurationUtils.defaultModelsDirectory()

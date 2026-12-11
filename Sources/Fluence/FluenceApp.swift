@@ -127,8 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // The engine's model takes seconds to load, and that cost lands on whichever
         // dictation touches it first. Warm it in the background — only when it is already
-        // downloaded; nothing is downloaded behind the user's back.
+        // downloaded.
         Settings.shared.prewarmCurrentEngine()
+        // FLU-158: Parakeet is always installed. A missing model (new install, or never fetched)
+        // downloads now, in the background; Apple takes the dictations until it is whole.
+        ParakeetDownload.shared.start()
 
         #if !FLUENCE_WITHOUT_WISPR
         // Each `make install` relaunches the app and its windows are lost; without this the
@@ -355,7 +358,7 @@ private struct MenuContent: View {
     /// FLU-29: the same download as Réglages › Transcription and the onboarding.
     private var parakeetItemTitle: String {
         if let fraction = download.fraction { return "Téléchargement de Parakeet… " + FrenchFormat.percent(fraction) }
-        return "Télécharger les modèles Parakeet…"
+        return download.phase == .failed ? "Réessayer le téléchargement de Parakeet" : "Télécharger Parakeet"
     }
 
     var body: some View {
@@ -390,8 +393,8 @@ private struct MenuContent: View {
                 Label("Autoriser le micro…", systemImage: "exclamationmark.triangle")
             }
         }
-        // Until Parakeet is on disk Apple stands in. Downloading ~600 MB on the first hold would
-        // look like a hang: only when the user asks, here, in Réglages or the onboarding (FLU-29).
+        // Until Parakeet is on disk Apple stands in; its download starts at launch (FLU-158) and
+        // shows here, with « Réessayer » after a failure.
         if !download.isReady {
             Button { download.start() } label: {
                 Label(parakeetItemTitle, systemImage: "square.and.arrow.down")

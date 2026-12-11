@@ -491,7 +491,7 @@ struct TranscriptionSettingsSection: View {
         }
 
         if showsAdvanced {
-            // FLU-29: Parakeet not on disk yet — its download, asked for here, with Apple
+            // FLU-29: Parakeet not on disk yet — its download (started at launch, FLU-158), with Apple
             // standing in meanwhile.
             if settings.isWaitingForParakeet {
                 SectionCard {

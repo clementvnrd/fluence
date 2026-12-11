@@ -44,13 +44,9 @@ Pour *Accessibilité*, Fluence ouvre la liste de macOS : activez l'interrupteur 
 1. Cliquez dans n'importe quel champ de texte (une note, un mail, un message).
 2. **Maintenez ⌥ Espace**, parlez, puis relâchez : le texte s'écrit à l'endroit du curseur.
 
-Au départ, Fluence utilise la reconnaissance vocale d'Apple, qui écoute dans la langue de votre Mac. En français, Fluence passe de lui-même à **Parakeet Ultra**, plus juste (notamment avec des mots techniques), dès que son modèle de voix est sur le Mac (environ 600 Mo, une seule fois). Une dictée ne le télécharge jamais : lancez le téléchargement vous-même, au choix :
+Fluence écrit avec **Parakeet Ultra**, son modèle de voix sur le Mac (environ 600 Mo, une seule fois). Le téléchargement démarre tout seul au premier lancement ; sa progression s'affiche dans la fenêtre de configuration et en haut du menu de la barre des menus. Pendant ce temps, la reconnaissance vocale d'Apple écrit vos dictées, dans la langue de votre Mac.
 
-- à l'étape **Télécharger Parakeet** de la fenêtre de configuration ;
-- dans **Réglages › Transcription › Avancé**, ligne **Parakeet Ultra**, bouton **Télécharger** ;
-- depuis l'icône de la barre des menus, **Télécharger les modèles Parakeet…**.
-
-Apple continue d'écrire vos dictées pendant le téléchargement.
+Si le téléchargement échoue (pas de réseau), cliquez sur **Réessayer** en haut du menu de la barre des menus ; il reprend aussi au lancement suivant.
 
 Pour changer de raccourci ou de micro : **Réglages**, dans la fenêtre Fluence ou depuis l'icône de la barre des menus.
 
