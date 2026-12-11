@@ -59,6 +59,13 @@ public struct Snippet: Identifiable, Codable, Hashable, Sendable {
         }
         return nil
     }
+
+    /// FLU-158: the global snippets switch is gone. Left off (`stored == false`), it switches
+    /// every snippet off once, so nothing starts firing without the user's say.
+    public static func applyingRetiredSwitch(_ snippets: [Snippet], stored: Bool?) -> [Snippet] {
+        guard stored == false else { return snippets }
+        return snippets.map { var snippet = $0; snippet.isEnabled = false; return snippet }
+    }
 }
 
 /// Finds snippet triggers in a transcript, and shields their expansions from cleanup.
@@ -94,6 +101,20 @@ public enum SnippetMatcher {
         guard spoken.count > 1, commandWords.contains(spoken[0]) else { return nil }
         let rest = Array(spoken.dropFirst())
         return snippets.first { words(in: $0.trigger).map(\.key) == rest }
+    }
+
+    /// Whether `snippet` fires on `text` (FLU-158 « Tester »): said alone, or — `anywhere`, the
+    /// Réglages switch — anywhere in the dictation.
+    public static func fires(_ snippet: Snippet, in text: String, anywhere: Bool) -> Bool {
+        wholeUtterance(text, snippets: [snippet]) != nil || (anywhere && !matches(in: text, snippets: [snippet]).isEmpty)
+    }
+
+    /// `{date}` and `{heure}` in an expansion, filled when it is typed (FLU-158): « 1er mars
+    /// 2026 », « 09:05 ». Anything else between braces is typed as written.
+    public static func fillVariables(_ expansion: String, at date: Date, calendar: Calendar = FrenchDates.calendar) -> String {
+        expansion
+            .replacingOccurrences(of: "{date}", with: FrenchDates.day(date, calendar: calendar))
+            .replacingOccurrences(of: "{heure}", with: FrenchDates.time(date, calendar: calendar))
     }
 
     /// Spoken before a trigger to ask for it, in English and French (folded, like keys).
@@ -141,7 +162,10 @@ public enum SnippetMatcher {
     /// Cleanup then runs on text that contains no snippet at all, so neither the rules nor
     /// the model can touch an expansion — the model is told to copy placeholders as they
     /// are, and `restore` checks that it did.
-    public static func protect(_ text: String, snippets: [Snippet]) -> (text: String, expansions: [String]) {
+    ///
+    /// `anywhere` false (FLU-158, Réglages switch off): a trigger inside a sentence stays text.
+    public static func protect(_ text: String, snippets: [Snippet], anywhere: Bool = true) -> (text: String, expansions: [String]) {
+        guard anywhere else { return (text, []) }
         let found = matches(in: text, snippets: snippets)
         guard !found.isEmpty else { return (text, []) }
         var result = ""

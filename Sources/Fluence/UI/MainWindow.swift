@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Where the main window is: which sidebar item is selected (FLU-12, navigation B).
 ///
-/// Shared, so the menu bar, the Settings window ("Gérer les snippets") and the Window menu
+/// Shared, so the menu bar, the Settings window and the Window menu
 /// can open the main window on a given section.
 @MainActor
 @Observable
@@ -97,7 +97,7 @@ struct MainWindow: View {
         switch navigation.section {
         case .transcriptions: TranscriptionsView(controller: controller)
         case .dictionary: DictionaryPanel()
-        case .snippets: SnippetPanel()
+        case .snippets: SnippetPanel(controller: controller)
         case .meetings: MeetingsLibraryView(model: .shared)
         case .upcoming: UpcomingMeetingsView()
         }

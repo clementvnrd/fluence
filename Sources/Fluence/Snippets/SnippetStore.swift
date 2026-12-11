@@ -25,6 +25,10 @@ final class SnippetStore {
     /// saving is off.
     private var canSave = false
 
+    /// FLU-158: the retired global switch is dropped only once the snippets it switched off
+    /// are saved; a failed save leaves it for the next launch.
+    @ObservationIgnored private var forgetsRetiredSwitch = false
+
     static var fileURL: URL { AppPaths.support.appendingPathComponent("snippets.sealed") }
 
     /// All disk work, in submission order, off the main thread: the Keychain round trip can
@@ -68,10 +72,8 @@ final class SnippetStore {
         save()
     }
 
-    /// The snippets dictation may expand: the enabled ones, or none when snippets are off.
-    var active: [Snippet] {
-        Settings.shared.snippetsEnabled ? snippets.filter(\.isEnabled) : []
-    }
+    /// The snippets dictation may expand: the enabled ones.
+    var active: [Snippet] { snippets.filter(\.isEnabled) }
 
     /// Case- and accent-insensitive search over both the trigger and the text.
     func filtered(by query: String) -> [Snippet] {
@@ -150,7 +152,11 @@ final class SnippetStore {
             canSave = true
             problem = nil
             Log.app.info("snippets: \(stored.count, privacy: .public) loaded")
-            if !snippets.isEmpty, snippets.count != stored.count { save() }
+            if let retired = Settings.shared.retiredSnippetsSwitch {
+                snippets = Snippet.applyingRetiredSwitch(snippets, stored: retired)
+                if retired { Settings.shared.forgetRetiredSnippetsSwitch() } else { forgetsRetiredSwitch = true }
+            }
+            if forgetsRetiredSwitch || (!snippets.isEmpty && snippets.count != stored.count) { save() }
             importLegacySnippets()
         case .failure(let error):
             let cause = Vault.isKeyLost ? Vault.keyLostMessage : "Les snippets n'ont pas pu être ouverts : \(Self.describe(error))."
@@ -174,6 +180,10 @@ final class SnippetStore {
             Task { @MainActor in
                 SnippetStore.shared.problem = failure.map {
                     Vault.isKeyLost ? Vault.keyLostMessage : "Les snippets ne sont pas enregistrés : \($0)"
+                }
+                if failure == nil, SnippetStore.shared.forgetsRetiredSwitch {
+                    SnippetStore.shared.forgetsRetiredSwitch = false
+                    Settings.shared.forgetRetiredSnippetsSwitch()
                 }
                 if let failure {
                     Log.app.error("snippets: save failed — \(failure, privacy: .public)")

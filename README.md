@@ -140,10 +140,14 @@ coup", "point", "deux points" — are only removed or converted where they can't
 "voilà" is left alone.
 
 **Snippets.** Say a trigger (≤ 60 characters) and get a stored text (≤ 4,000), on its own
-or inside a sentence — matched as whole words, ignoring case and accents, longest trigger
-first. The text is typed exactly as stored: cleanup and the dictionary never touch
-it. A snippet can be switched off without deleting it, and "insert / colle / insère" before
-a trigger still expands it. Sealed on disk like history.
+or inside a sentence (Réglages ▸ Texte ▸ *Snippets en milieu de phrase*; off, only a trigger
+said alone fires) — matched as whole words, ignoring case and accents, longest trigger
+first. The text is typed exactly as stored: cleanup and the dictionary never touch it, only
+`{date}` and `{heure}` are filled in (« 1er mars 2026 », « 09:05 »). Each snippet has its own
+switch, and "insert / colle / insère" before a trigger still expands it. In the add sheet,
+*Dire* records the trigger as the engine writes it (raw, what matching compares); *Tester* on
+a card says whether what it heard fires. The capsule shows « Snippet « … » » for 1.5 s when
+one fired. Sealed on disk like history.
 
 **Dictionary helpers.** *Learn from my corrections* (off by default) re-reads the text field for
 20 seconds after typing; when you correct a name Fluence wrote, the main window offers to

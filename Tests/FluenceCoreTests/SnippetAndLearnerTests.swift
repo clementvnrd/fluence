@@ -82,6 +82,50 @@ struct SnippetTests {
     }
 }
 
+/// FLU-158: the trigger rule switch, the {date} / {heure} variables, and the retired global switch.
+struct SnippetRuleTests {
+    private let address = Snippet(trigger: "mon adresse", expansion: "12 rue des Lilas")
+
+    @Test func midSentenceTriggersFireOnlyWhenTheSwitchIsOn() {
+        let sentence = "j'ai changé mon adresse hier"
+        #expect(SnippetMatcher.fires(address, in: sentence, anywhere: true))
+        #expect(!SnippetMatcher.fires(address, in: sentence, anywhere: false))
+        let off = SnippetMatcher.protect(sentence, snippets: [address], anywhere: false)
+        #expect(off.text == sentence && off.expansions.isEmpty)
+        #expect(SnippetMatcher.protect(sentence, snippets: [address], anywhere: true).expansions == ["12 rue des Lilas"])
+    }
+
+    @Test func theTriggerAloneFiresEitherWay() {
+        for anywhere in [true, false] {
+            #expect(SnippetMatcher.fires(address, in: "Mon adresse.", anywhere: anywhere))
+            #expect(SnippetMatcher.fires(address, in: "colle mon adresse", anywhere: anywhere))
+            #expect(SnippetMatcher.fires(address, in: "mon adresse mail", anywhere: anywhere) == anywhere)
+            #expect(!SnippetMatcher.fires(address, in: "mon calendrier", anywhere: anywhere))
+        }
+    }
+
+    @Test func dateAndTimeVariablesAreFilledInFrench() {
+        var paris = Calendar(identifier: .gregorian)
+        paris.timeZone = TimeZone(identifier: "Europe/Paris")!
+        let date = paris.date(from: DateComponents(year: 2026, month: 3, day: 1, hour: 9, minute: 5))!
+        #expect(SnippetMatcher.fillVariables("Le {date} à {heure}.", at: date, calendar: paris) == "Le 1er mars 2026 à 09:05.")
+        #expect(SnippetMatcher.fillVariables("{Date} {time} {}", at: date, calendar: paris) == "{Date} {time} {}")
+    }
+
+    @Test func aGlobalSwitchLeftOffTurnsEverySnippetOff() {
+        let snippets = [address, Snippet(trigger: "ma signature", expansion: "Camille", isEnabled: false)]
+        #expect(Snippet.applyingRetiredSwitch(snippets, stored: false).map(\.isEnabled) == [false, false])
+        #expect(Snippet.applyingRetiredSwitch(snippets, stored: true) == snippets)
+        #expect(Snippet.applyingRetiredSwitch(snippets, stored: nil) == snippets)
+    }
+
+    @Test func theCapsuleNamesTheTriggerBriefly() {
+        let message = CapsuleMessage.snippet(trigger: "mon calendly")
+        #expect(message == CapsuleMessage(icon: .snippet, title: "Snippet «\u{00A0}mon calendly\u{00A0}»"))
+        #expect(message.duration == 1.5)
+    }
+}
+
 struct EditLearnerTests {
     @Test func aCorrectedNameIsProposed() {
         let proposals = EditLearner.proposals(inserted: "Ask clod about the release.", edited: "Ask Claude about the release.")

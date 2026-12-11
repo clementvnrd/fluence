@@ -210,6 +210,12 @@ public enum FrenchDates {
         return "\(weekday) \(dayNumber(parts.day ?? 1)) \(month) \(parts.year ?? 0), \(time(date, calendar: calendar))"
     }
 
+    /// "1er mars 2026": a snippet's {date} (FLU-158).
+    static func day(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(dayNumber(parts.day ?? 1)) \(months[((parts.month ?? 1) - 1 + 12) % 12]) \(parts.year ?? 0)"
+    }
+
     /// "09:30".
     public static func time(_ date: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date)

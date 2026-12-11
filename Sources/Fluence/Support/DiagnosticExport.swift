@@ -98,7 +98,7 @@ enum DiagnosticExport {
             ("microphone", settings.selectedMicrophoneUID == "default" ? "system" : "chosen"),
             ("learnFromEdits", flag(settings.learnFromEdits)),
             ("appAwareStyles", flag(settings.appAwareStylesEnabled)),
-            ("snippets", flag(settings.snippetsEnabled)),
+            ("snippetsInSentence", flag(settings.snippetsInSentence)),
             ("commandMode", flag(settings.commandModeEnabled)),
             ("commandModeKey", settings.commandModeKey.rawValue),
             ("sound", flag(settings.soundEnabled)),

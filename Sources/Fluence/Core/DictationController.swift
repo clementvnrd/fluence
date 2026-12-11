@@ -315,6 +315,14 @@ final class DictationController {
         session?.pressedWispr = pressedWispr
     }
 
+    /// FLU-158: one dictation whose words go to `heard` instead of being typed or filed — the
+    /// snippet sheet's « Dire » and a card's « Tester ». Raw, as the engine wrote them: that
+    /// is what snippet triggers are matched against. `stopButtonRecording` ends it.
+    func listen(then heard: @escaping @MainActor (String) -> Void) {
+        guard session == nil else { return }
+        beginDictation(from: .button, heard: heard)
+    }
+
     /// Stops any dictation, hotkey ones included (the HUD's finish button lands here). Wispr is
     /// let go first so that its upload overlaps our engines' work instead of following it.
     func stopButtonRecording() {
@@ -326,11 +334,11 @@ final class DictationController {
 
     /// Key down. The mic opens *now*, before the engine is ready: whatever is said while the
     /// engine loads waits in the session's stream and reaches the engine first, in order.
-    private func beginDictation(from source: DictationSession.Source, command: Bool = false) {
+    private func beginDictation(from source: DictationSession.Source, command: Bool = false, heard: (@MainActor (String) -> Void)? = nil) {
         guard session == nil else { return }
 
         // A Command Mode instruction is never a comparison: it is applied, not compared.
-        let isComparing = Settings.shared.compareMode && !command
+        let isComparing = Settings.shared.compareMode && !command && heard == nil
         // FLU-29: Parakeet only once its model is whole on disk; Apple until then.
         ParakeetDownload.shared.refresh()
         let kind = Settings.shared.activeEngine
@@ -340,6 +348,7 @@ final class DictationController {
             engineName: isComparing ? "Comparaison…" : kind.displayName,
             engineKind: kind
         )
+        session.heard = heard
         self.session = session
         MediaPause.shared.dictationBegan()
         sessionEngine = isComparing ? nil : kind
@@ -755,6 +764,12 @@ final class DictationController {
             await runCommand(session, instruction: raw)
             return
         }
+        // FLU-158: « Dire » / « Tester » — nothing typed, nothing filed.
+        if let heard = session.heard {
+            end(session, as: .idle)
+            heard(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+            return
+        }
 
         // MARK: FLU-5 text — snippets, cleanup level (language detected), then the dictionary.
         // The dictionary still runs last and regardless of the level: biasing only raises
@@ -821,9 +836,14 @@ final class DictationController {
 
         switch outcome {
         case .inserted:
-            // A2-10: the badge's hold shows what was typed, not the engine's raw words.
-            if self.session === session { transcript = output }
-            end(session, as: .idle)
+            if let trigger = processed.trigger {
+                // FLU-158: which snippet fired, so a misfire shows.
+                end(session, showing: .snippet(trigger: trigger))
+            } else {
+                // A2-10: the badge's hold shows what was typed, not the engine's raw words.
+                if self.session === session { transcript = output }
+                end(session, as: .idle)
+            }
         case .notTyped(let reason): end(session, showing: .notTyped(reason, canPasteLast: canPasteLast))
         case .pasteSkipped: end(session, showing: .failure(.pasteSkipped))
         }
@@ -1545,6 +1565,8 @@ private final class DictationSession {
 
     let source: Source
     let isComparing: Bool
+    /// FLU-158: set for « Dire » / « Tester »: the words go here, not into an app.
+    var heard: (@MainActor (String) -> Void)?
     let engineName: String
     /// The engine this dictation runs on (FLU-29: the one a failure names).
     let engineKind: SpeechEngineChoice

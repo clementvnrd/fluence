@@ -5,23 +5,17 @@ import SwiftUI
 /// corrections. The cleanup level is in Transcription (FLU-128).
 struct TextSettingsSection: View {
     @State private var settings = Settings.shared
-    @State private var snippets = SnippetStore.shared
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         SectionCard {
+            // FLU-158: the trigger rule; each snippet has its own switch on the Snippets page.
             SettingsRow(
                 systemImage: "text.badge.plus",
-                title: "Snippets",
-                subtitle: FrenchFormat.count(snippets.entries.count, "raccourci vocal", "raccourcis vocaux"),
-                info: "Dites une courte phrase, Fluence écrit le texte complet : par exemple \(FrenchFormat.quoted("mon adresse")) → votre adresse."
+                title: "Snippets en milieu de phrase",
+                info: "Activé : un déclencheur marche aussi dans une phrase (\(FrenchFormat.quoted("je t'envoie mon calendly"))). "
+                    + "Désactivé : seulement dit seul, ou après \(FrenchFormat.quoted("colle"))."
             ) {
-                HStack(spacing: DS.Space.snug) {
-                    CapButton(title: "Gérer les snippets", systemImage: "chevron.right", height: 28) {
-                        MainNavigation.shared.show(.snippets, openWindow: openWindow)
-                    }
-                    RowToggle(isOn: $settings.snippetsEnabled)
-                }
+                RowToggle(isOn: $settings.snippetsInSentence)
             }
             RowDivider()
             SettingsRow(

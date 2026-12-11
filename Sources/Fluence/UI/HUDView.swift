@@ -198,6 +198,8 @@ struct HUDView: View {
             case .warning:
                 // Amber on the error glyph only: never red on the capsule (red = a meeting).
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(DS.Color.meterAmber)
+            case .snippet:
+                Image(systemName: "text.badge.checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(DS.Color.accent)
             case .none:
                 EmptyView()
             }
@@ -413,6 +415,7 @@ struct HUDPreview {
         case "preparingEngine":
             return HUDPreview(content: .listen(text: text, preparation: .loading(SpeechEngineChoice(engine).shortName)))
         case "cancelled": return HUDPreview(content: .message(.cancelled))
+        case "snippet": return HUDPreview(content: .message(.snippet(trigger: text.isEmpty ? "mon calendly" : text)))
         #if !FLUENCE_WITHOUT_WISPR
         case "compared": return HUDPreview(content: .message(.compared))
         #endif
