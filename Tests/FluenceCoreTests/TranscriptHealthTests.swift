@@ -42,32 +42,6 @@ struct TranscriptHealthTests {
         }
     }
 
-    @Test func promptIsAShortSentence() {
-        let terms = (1...35).map { "Term\($0)" }
-        let prompt = WhisperPrompt.build(previous: nil, terms: terms, french: true)
-        #expect(prompt == "Vocabulaire : Term1, Term2, Term3, Term4, Term5, Term6, Term7 et Term8.")
-    }
-
-    @Test func promptKeepsTheRecentContext() {
-        let prompt = WhisperPrompt.build(previous: "Premier point. On parle du budget", terms: ["Vercel"], french: true)
-        #expect(prompt == "On parle du budget. Vocabulaire : Vercel.")
-    }
-
-    @Test func aLoopedDictationIsNotFedBack() {
-        let looped = Array(repeating: "Node.js", count: 30).joined(separator: ", ")
-        #expect(WhisperPrompt.build(previous: looped, terms: [], french: true) == nil)
-    }
-
-    @Test func promptDeduplicatesAndStaysShort() {
-        let prompt = WhisperPrompt.build(
-            previous: String(repeating: "mot ", count: 200),
-            terms: ["GitHub", "github", "Vercel"],
-            french: false
-        )
-        #expect(prompt?.hasSuffix("Vocabulary: GitHub and Vercel.") == true)
-        #expect((prompt?.count ?? 0) <= WhisperPrompt.maximumCharacters)
-    }
-
     @Test func dotsInsideWordsDoNotStartSentences() {
         #expect(RuleCleanup.capitalizeSentences("on utilise node.js et vercel.app. ensuite on teste") == "On utilise node.js et vercel.app. Ensuite on teste")
         #expect(RuleCleanup.capitalizeSentences("version 2.5 prête. «oui.» puis") == "Version 2.5 prête. «Oui.» Puis")

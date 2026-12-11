@@ -88,8 +88,7 @@ enum DiagnosticExport {
         let settings = Settings.shared
         let notetaker = NotetakerSettings.shared
         var values: [(String, String)] = [
-            ("engine", settings.engine.rawValue),
-            ("whisperModel", settings.whisperModel),
+            ("engine", settings.activeEngine.rawValue),
             ("compareMode", flag(settings.compareMode)),
             // The mode only: the key never leaves the Keychain.
             ("cloudProvider", settings.cloudProvider?.rawValue ?? "none"),
@@ -100,7 +99,6 @@ enum DiagnosticExport {
             // A device UID can carry the device's name: only whether one was chosen.
             ("microphone", settings.selectedMicrophoneUID == "default" ? "system" : "chosen"),
             ("learnFromEdits", flag(settings.learnFromEdits)),
-            ("smartCleanupOnWhisper", flag(settings.smartCleanupOnWhisper)),
             ("appAwareStyles", flag(settings.appAwareStylesEnabled)),
             ("snippets", flag(settings.snippetsEnabled)),
             ("commandMode", flag(settings.commandModeEnabled)),

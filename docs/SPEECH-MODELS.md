@@ -67,6 +67,12 @@ TypeScript").
 * **Parakeet vocabulary boosting is removed** (FLU-158): FluidAudio's CTC keyword spotting +
   rescoring made every set worse (meetings 22.9 → 27.9 % of words wrong, FLEURS dictation
   6.7 → 10.2 %) and ran 2.5× slower.
+* **Whisper et Cohere retirés de l'app le 2026-12-10 (FLU-158), décision de Clément : Parakeet
+  et Précis seulement.** Apple is no longer a choice either: it only stands in while Parakeet's
+  model is not on disk, and takes the retry when Parakeet fails. Parakeet is the engine in every
+  dictation language (they are its 25). The measurements on this page stay as the record;
+  `bench/french` no longer runs Whisper (WhisperKit left the bench with the app). The bullets
+  above that say Whisper and Apple « stay available » describe the decision of 2026-10-08.
 
 ## The models proposed (and why they are not in)
 
@@ -76,7 +82,7 @@ TypeScript").
 | [moondream/parakeet-redux](https://huggingface.co/moondream/parakeet-redux) | Parakeet v3 with ternary weights, 178 MB | Smaller but **worse in French** (FLEURS fr 7.71 vs 4.81 for v3, upstream card) and in noise. Its sibling **Parakeet Ultra**, same authors, is the one adopted. |
 | [Cactus-Compute/whistle](https://huggingface.co/Cactus-Compute/whistle) | 17 MB model, 7 languages incl. French, its own engine (`.cact`) | No published French score in text, no Swift/Core ML runtime; a 17 MB model is not expected to beat a 600 M-parameter one. Not benched. |
 | [nvidia/nemotron-3.5-asr-streaming-0.6b](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) | Streaming model, 40 languages | Streams (text while talking) but **~9–11 % on FLEURS French** (upstream card; FluidAudio's Core ML build: 9.4–9.8 %), against ~5–6 % for the Parakeet family. A candidate to replace Apple's live text one day, not Parakeet. |
-| Cohere Transcribe 03-2026 (in FluidAudio) | 2 B parameters, 14 languages | FluidAudio's Core ML port pads every call to a 35 s window: 1.8 s for 2 s of audio, 200 s for the first call. Its MLX 4-bit build is in, as an option: see below (FLU-149). |
+| Cohere Transcribe 03-2026 (in FluidAudio) | 2 B parameters, 14 languages | FluidAudio's Core ML port pads every call to a 35 s window: 1.8 s for 2 s of audio, 200 s for the first call. Its MLX 4-bit build was an option, removed in FLU-158: see below (FLU-149). |
 
 ## Beyond the model
 
@@ -256,8 +262,9 @@ The guards (`CohereGuard`, FluenceCore, tested):
 than Parakeet Ultra (FLEURS, tech, franglais; FLEURS through the webcam too). Not the default:
 on the synthetic dictations through a webcam mic it is much worse, and Clement often dictates
 through one. Never for meetings: it writes text over
-noise, which a meeting is full of. Réglages › Transcription offers it (« Cohere Transcribe »), and
-its model is downloaded only on a click there.
+noise, which a meeting is full of. Réglages › Transcription offered it (« Cohere Transcribe »), and
+its model was downloaded only on a click there. Retiré de l'app le 2026-12-10 (FLU-158), décision
+de Clément : Parakeet et Précis seulement.
 
 
 ## Meetings: echo canceller only around far-end speech, longer utterances (FLU-151)

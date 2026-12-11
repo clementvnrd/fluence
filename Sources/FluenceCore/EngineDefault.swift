@@ -1,47 +1,16 @@
 import Foundation
 
-/// Which speech engine a dictation runs on (FLU-29, default decided on FLU-39).
+/// Which speech engine a dictation runs on (FLU-29, FLU-158).
 ///
-/// French and Auto default to Parakeet Ultra: on the French bench it gets about one word in nine
-/// wrong on technical vocabulary where Apple gets one in four (`docs/SPEECH-MODELS.md`). Other
-/// languages keep Apple, which ships with macOS. Parakeet is only ever *used* once its model is
-/// complete on disk, downloaded with the user's consent: until then Apple listens, so no
-/// dictation ever waits behind a 600 MB download.
+/// Parakeet Ultra, in every dictation language (they are its 25). It is the only local engine
+/// the user sees since FLU-158: Whisper and Cohere were removed and Apple is no longer a choice,
+/// so the engine once stored in the settings is not read any more. Apple, which ships with
+/// macOS, only stands in while Parakeet's model is not complete on disk: no dictation ever waits
+/// behind a 600 MB download.
 public enum EngineDefault {
-    /// The engine a language gets when the user never picked one.
-    public static func preferred(for language: DictationLanguage) -> ComparedEngine {
-        switch language {
-        case .french, .auto: .parakeet
-        default: .apple
-        }
-    }
-
-    /// The engine the user sees as selected: their own choice, or the language's default.
-    public static func selected(chosen: ComparedEngine?, language: DictationLanguage) -> ComparedEngine {
-        chosen ?? preferred(for: language)
-    }
-
-    /// The engine that runs at key-down: the selected one, except Parakeet while its model is
-    /// not complete on disk, when Apple stands in; and Cohere (FLU-149) while its model is not
-    /// on disk or in a language it lacks (Auto included), when the language's own default does.
-    public static func active(chosen: ComparedEngine?, language: DictationLanguage, parakeetReady: Bool, cohereReady: Bool = false) -> ComparedEngine {
-        let selected = selected(chosen: chosen, language: language)
-        if selected == .cohere, !cohereReady || CohereModel.languageCode(for: language) == nil {
-            return active(chosen: nil, language: language, parakeetReady: parakeetReady)
-        }
-        return selected == .parakeet && !parakeetReady ? .apple : selected
-    }
-
-    /// Whether Apple is standing in for a Parakeet that is not on disk yet: the download card in
-    /// Réglages › Transcription and the capsule's progress say so.
-    public static func isWaitingForParakeet(chosen: ComparedEngine?, language: DictationLanguage, parakeetReady: Bool) -> Bool {
-        selected(chosen: chosen, language: language) == .parakeet && !parakeetReady
-    }
-
-    /// Whether the onboarding shows its « Transcription » step: dictation in French or Auto, and
-    /// Parakeet Ultra not on disk yet.
-    public static func offersParakeetStep(language: DictationLanguage, parakeetReady: Bool) -> Bool {
-        (language == .french || language == .auto) && !parakeetReady
+    /// The engine that runs at key-down.
+    public static func active(parakeetReady: Bool) -> ComparedEngine {
+        parakeetReady ? .parakeet : .apple
     }
 }
 

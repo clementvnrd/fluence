@@ -130,15 +130,6 @@ final class DictionaryStore {
         DictionaryCorrector.biasPhrases(from: entries, seeded: Self.lexiconSpellings, capacity: capacity)
     }
 
-    /// The user's own spellings for Whisper's prompt, newest first (FLU-20). The built-in
-    /// tech lexicon is left out: it is generic, the corrections still fix its spellings after
-    /// transcription, and a prompt full of it is what made Whisper loop.
-    var promptTerms: [String] {
-        entries.reversed()
-            .filter { $0.isEnabled && !Self.lexiconSpellings.contains($0.write.lowercased()) }
-            .map(\.write)
-    }
-
     /// The lexicon's spellings, retired ones included: a dictionary seeded before FLU-30 still
     /// holds them, and they are not the user's own words.
     private static let lexiconSpellings = Set((TechLexicon.defaultEntries + TechLexicon.retired).map { $0.write.lowercased() })

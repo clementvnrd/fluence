@@ -7,14 +7,11 @@ import Testing
 struct SpeechModelInventoryTests {
     private let nbsp = FrenchFormat.space
 
-    private let parakeetUser = SpeechModelSettings(engine: .parakeet, whisperVariant: "openai_whisper-small")
-
-    /// Clement's Air on 2026-10-26, sizes as measured on disk.
+    /// Clement's Air on 2026-10-26, sizes as measured on disk (Whisper: Small + Large Turbo).
     private let clementsDisk: [SpeechModel: Int64] = [
         .parakeetUltra: 632_300_000,
         .parakeetV3: 483_300_000,
-        .whisperSmall: 486_500_000,
-        .whisperTurbo: 3_195_100_000,
+        .whisper: 3_681_600_000,
     ]
 
     @Test func sizesReadTheFrenchWay() {
@@ -27,74 +24,38 @@ struct SpeechModelInventoryTests {
         #expect(FrenchFormat.bytes(-5) == "0\(nbsp)o")
     }
 
-    /// The picker announced "~1,5 Go" for a model that takes 3,2 Go.
-    @Test func turboLabelSaysWhatItWeighs() {
-        #expect(SpeechModel.whisperTurbo.pickerTitle == "Whisper Large Turbo (~3,2\(nbsp)Go)")
-        #expect(SpeechModel.whisperSmall.pickerTitle == "Whisper Small (~487\(nbsp)Mo)")
-    }
-
-    @Test func whisperVariantsRoundTrip() {
-        for model in SpeechModel.allCases {
-            guard let variant = model.whisperVariant else { continue }
-            #expect(SpeechModel.whisper(variant: variant) == model)
-        }
-        #expect(SpeechModel.whisper(variant: "openai_whisper-tiny") == nil)
-    }
-
-    @Test func clementsUnusedModelsAreTheThreeHeavyOnes() {
-        let models = SpeechModelInventory.installed(sizes: clementsDisk, settings: parakeetUser)
-        #expect(models.map(\.model) == [.parakeetUltra, .whisperTurbo, .whisperSmall, .parakeetV3])
-        #expect(models.filter(\.canDelete).map(\.model) == [.whisperTurbo, .whisperSmall, .parakeetV3])
-        #expect(SpeechModelInventory.reclaimableBytes(models) == 3_195_100_000 + 486_500_000 + 483_300_000)
+    @Test func clementsUnusedModelsAreTheHeavyOnes() {
+        let models = SpeechModelInventory.installed(sizes: clementsDisk)
+        #expect(models.map(\.model) == [.parakeetUltra, .whisper, .parakeetV3])
+        #expect(models.filter(\.canDelete).map(\.model) == [.whisper, .parakeetV3])
+        #expect(SpeechModelInventory.reclaimableBytes(models) == 3_681_600_000 + 483_300_000)
         #expect(models[0].subtitle == "632\(nbsp)Mo · utilisé")
-        #expect(models[1].subtitle == "3,2\(nbsp)Go")
+        #expect(models[1].subtitle == "3,7\(nbsp)Go · inutilisé")
     }
 
-    /// Meetings transcribe with Parakeet Ultra whatever the dictation engine.
-    @Test func parakeetUltraIsNeverDeletable() {
-        for engine in [SpeechModelSettings.Engine.apple, .whisper, .parakeet] {
-            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small")
-            #expect(SpeechModel.parakeetUltra.usage(settings) != nil)
-        }
+    /// Dictation and meetings both run on Parakeet Ultra: never deletable.
+    @Test func onlyParakeetUltraIsUsed() {
+        #expect(SpeechModel.allCases.filter(\.isUsed) == [.parakeetUltra])
     }
 
-    @Test func theSelectedWhisperIsInUseOnlyWithWhisper() {
-        let whisper = SpeechModelSettings(engine: .whisper, whisperVariant: "openai_whisper-large-v3_turbo")
-        #expect(SpeechModel.whisperTurbo.usage(whisper) == .dictation)
-        #expect(SpeechModel.whisperSmall.usage(whisper) == nil)
-        // Chosen in the picker once, but Parakeet dictates: nothing loads it.
-        let parakeet = SpeechModelSettings(engine: .parakeet, whisperVariant: "openai_whisper-large-v3_turbo")
-        #expect(SpeechModel.whisperTurbo.usage(parakeet) == nil)
-    }
-
-    /// FLU-149: Cohere's model is in use only while Cohere dictates — never by meetings.
-    @Test func cohereIsInUseOnlyWithCohere() {
-        let cohere = SpeechModelSettings(engine: .cohere, whisperVariant: "openai_whisper-small")
-        #expect(SpeechModel.cohere.usage(cohere) == .dictation)
-        for engine in [SpeechModelSettings.Engine.apple, .whisper, .parakeet] {
-            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small", compareMode: true)
-            #expect(SpeechModel.cohere.usage(settings) == nil)
-        }
-        #expect(SpeechModel.cohere.pickerTitle == "Cohere Transcribe (~1,5\(nbsp)Go)")
-    }
-
-    /// FLU-158: vocabulary boosting is gone; a CTC model left on disk is offered for deletion.
-    @Test func parakeetV3AndTheVocabularyModelAreNeverUsedByTheApp() {
-        for engine in [SpeechModelSettings.Engine.apple, .whisper, .parakeet, .cohere] {
-            let settings = SpeechModelSettings(engine: engine, whisperVariant: "openai_whisper-small", compareMode: true)
-            #expect(SpeechModel.parakeetV3.usage(settings) == nil)
-            #expect(SpeechModel.parakeetVocabulary.usage(settings) == nil)
-        }
+    /// FLU-158: Whisper, Cohere and the vocabulary model left on disk by an older version are
+    /// listed as unused, deletable on the user's click, never deleted by the app.
+    @Test func removedEnginesModelsAreListedAsUnused() {
+        let models = SpeechModelInventory.installed(sizes: [.whisper: 10, .cohere: 20, .parakeetVocabulary: 5, .parakeetUltra: 1])
+        #expect(models.map(\.model) == [.parakeetUltra, .cohere, .whisper, .parakeetVocabulary])
+        #expect(models.dropFirst().allSatisfy { $0.canDelete && $0.subtitle.hasSuffix("inutilisé") })
+        #expect(SpeechModel.cohere.displayName == "Cohere Transcribe")
+        #expect(SpeechModel.whisper.displayName == "Whisper")
     }
 
     @Test func absentModelsAreNotListed() {
-        let models = SpeechModelInventory.installed(sizes: [.parakeetUltra: 1], settings: parakeetUser)
+        let models = SpeechModelInventory.installed(sizes: [.parakeetUltra: 1])
         #expect(models.map(\.model) == [.parakeetUltra])
-        #expect(SpeechModelInventory.installed(sizes: [:], settings: parakeetUser).isEmpty)
+        #expect(SpeechModelInventory.installed(sizes: [:]).isEmpty)
     }
 
     @Test func totalCountsEverything() {
-        let models = SpeechModelInventory.installed(sizes: clementsDisk, settings: parakeetUser)
+        let models = SpeechModelInventory.installed(sizes: clementsDisk)
         #expect(SpeechModelInventory.totalBytes(models) == clementsDisk.values.reduce(0, +))
     }
 }

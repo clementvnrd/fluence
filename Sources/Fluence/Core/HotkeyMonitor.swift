@@ -357,7 +357,7 @@ final class HotkeyMonitor {
 
     /// What each gesture asks the controller to do.
     var onGesture: ((PushToTalkGesture.Action) -> Void)?
-    /// ⌥L: Français ⇄ English (⇄ Auto with Whisper).
+    /// ⌥L: Français ⇄ English.
     var onLanguageToggle: (() -> Void)?
     /// The system disabled the tap. Events were missed while it was off — possibly the
     /// key-up of the hold in progress.

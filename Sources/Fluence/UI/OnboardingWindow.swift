@@ -121,15 +121,11 @@ final class OnboardingModel {
     private static func applies(_ step: Step) -> Bool {
         switch step {
         case .transcription:
-            // FLU-29: only when dictation is in French or Auto, Parakeet is the engine (the
-            // default there), and its model is not on disk — or its download is under way.
-            let settings = Settings.shared
+            // FLU-29: only while Parakeet's model is not on disk — or its download is under way.
             let download = ParakeetDownload.shared
             download.refresh()
             if DevPreview.onboardingStep == Step.transcription.rawValue { return true }
-            return settings.engine == .parakeet
-                && (EngineDefault.offersParakeetStep(language: settings.dictationLanguage, parakeetReady: download.isReady)
-                    || download.isDownloading)
+            return !download.isReady || download.isDownloading
         case .tryIt:
             // FLU-37: the real dictation types into the page, so it needs the app's controller.
             return OnboardingWindow.shared.controller != nil

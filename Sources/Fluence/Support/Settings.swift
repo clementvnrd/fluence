@@ -2,43 +2,35 @@ import FluenceCore
 import Foundation
 import Observation
 
-/// Raw values are what the defaults store: renaming a case loses the user's choice.
+/// The local engine a dictation runs on: Parakeet, or Apple standing in until Parakeet's model
+/// is on disk (FLU-158: neither is a user choice any more, and nothing stores it).
 enum SpeechEngineChoice: String, CaseIterable, Sendable {
     case apple
-    case whisper
     case parakeet
-    /// FLU-149: dictation only, never the default.
-    case cohere
 
     /// The name shown in menus; history rows store it as their `engine`.
     var displayName: String {
         switch self {
         case .apple: "Apple (streaming)"
-        case .whisper: "Whisper (CoreML)"
         case .parakeet: "Parakeet (batch)"
-        case .cohere: "Cohere Transcribe (MLX)"
         }
     }
 
-    /// Apple shows text while you talk; Whisper, Parakeet and Cohere resolve on release.
+    /// Apple shows text while you talk; Parakeet resolves on release.
     var showsLiveText: Bool { self == .apple }
 
     /// The same engines under FluenceCore's name, where the engine policies live.
     var compared: ComparedEngine {
         switch self {
         case .apple: .apple
-        case .whisper: .whisper
         case .parakeet: .parakeet
-        case .cohere: .cohere
         }
     }
 
     init(_ engine: ComparedEngine) {
         switch engine {
         case .apple: self = .apple
-        case .whisper: self = .whisper
         case .parakeet: self = .parakeet
-        case .cohere: self = .cohere
         }
     }
 }
@@ -50,9 +42,6 @@ extension DictationLanguage {
     var shortDisplay: String {
         self == .auto ? "AUTO" : rawValue.uppercased()
     }
-
-    /// Two-letter ISO code for Whisper, or nil for its own language detection.
-    var whisperLanguageCode: String? { code }
 
     /// The locale Apple's transcriber is asked for.
     var locale: Locale { Locale(identifier: appleLocaleIdentifier(current: .current)) }
@@ -86,55 +75,26 @@ final class Settings {
         selectedMicrophoneName = device?.name
     }
 
-    /// The engine the user picked, or nil while they never did: the language's default then
-    /// applies (FLU-29, `EngineDefault`).
-    private(set) var engineChoice: SpeechEngineChoice? {
-        didSet {
-            defaults.set(engineChoice?.rawValue, forKey: Keys.engine)
-            prewarmCurrentEngine()
-        }
-    }
-
-    /// The engine shown as selected: the user's pick, else Parakeet for French and Auto
-    /// (FLU-39) and Apple for the other languages. Setting it records an explicit choice.
-    var engine: SpeechEngineChoice {
-        get { SpeechEngineChoice(EngineDefault.selected(chosen: engineChoice?.compared, language: dictationLanguage)) }
-        set { engineChoice = newValue }
-    }
-
-    /// The engine a dictation runs on now: `engine`, except Parakeet or Cohere while its model
-    /// is not complete on disk — another listens meanwhile, and nothing is downloaded at a key-down.
+    /// The engine a dictation runs on now: Parakeet once its model is complete on disk, Apple
+    /// meanwhile — nothing is downloaded at a key-down. The `engine` once stored is not read
+    /// (FLU-158): Apple, Whisper and Cohere all land on Parakeet.
     var activeEngine: SpeechEngineChoice {
-        SpeechEngineChoice(EngineDefault.active(
-            chosen: engineChoice?.compared,
-            language: dictationLanguage,
-            parakeetReady: ParakeetDownload.shared.isReady,
-            cohereReady: CohereDownload.shared.isReady
-        ))
+        SpeechEngineChoice(EngineDefault.active(parakeetReady: ParakeetDownload.shared.isReady))
     }
 
     /// Apple stands in for a Parakeet still to download: Réglages shows the download card.
-    var isWaitingForParakeet: Bool {
-        EngineDefault.isWaitingForParakeet(
-            chosen: engineChoice?.compared,
-            language: dictationLanguage,
-            parakeetReady: ParakeetDownload.shared.isReady
-        )
-    }
-
-    /// Model variant used by WhisperKit (e.g. openai_whisper-small).
-    var whisperModel: String {
-        didSet {
-            defaults.set(whisperModel, forKey: Keys.whisperModel)
-            if engine == .whisper { prewarmCurrentEngine() }
-        }
-    }
+    var isWaitingForParakeet: Bool { !ParakeetDownload.shared.isReady }
 
     /// Every engine transcribes each recording and the results go to the comparison window;
-    /// the focused app receives nothing.
+    /// the focused app receives nothing. A developer tool, compiled out of public builds and
+    /// always off there, whatever is stored (FLU-158).
+    #if FLUENCE_WITHOUT_WISPR
+    var compareMode: Bool { false }
+    #else
     var compareMode: Bool {
         didSet { defaults.set(compareMode, forKey: Keys.compareMode) }
     }
+    #endif
 
     /// FLU-113: the cloud engine's provider, nil while it is off (the default). On, each
     /// dictation's audio goes to it with the user's key; the local engine still runs, as the
@@ -163,15 +123,9 @@ final class Settings {
     }
 
     /// The language dictated in. Auto keeps the system locale for Apple's engine, lets
-    /// Parakeet and Whisper detect, and has cleanup detect each transcript's language.
+    /// Parakeet detect, and has cleanup detect each transcript's language.
     var dictationLanguage: DictationLanguage {
-        didSet {
-            defaults.set(dictationLanguage.rawValue, forKey: Keys.dictationLanguage)
-            // Without an explicit engine choice, the language picks the engine (FLU-29).
-            if engineChoice == nil, EngineDefault.preferred(for: oldValue) != EngineDefault.preferred(for: dictationLanguage) {
-                prewarmCurrentEngine()
-            }
-        }
+        didSet { defaults.set(dictationLanguage.rawValue, forKey: Keys.dictationLanguage) }
     }
 
     /// The writing style per kind of app, applied at cleanup level High only.
@@ -196,12 +150,6 @@ final class Settings {
     // MARK: end FLU-5 text
 
     // MARK: Clement's switches
-
-    /// Whisper already writes punctuated, capitalised text; the on-device model on top adds
-    /// ~3.5 s. Off by default: with Whisper, the model levels clean up with the rules only.
-    var smartCleanupOnWhisper: Bool {
-        didSet { defaults.set(smartCleanupOnWhisper, forKey: Keys.smartCleanupOnWhisper) }
-    }
 
     /// Code and terminal formatting in developer tools: spoken symbols ("accolade ouvrante"),
     /// CLI flags, no trailing full stop on a one-line command.
@@ -277,8 +225,6 @@ final class Settings {
         static let cleanupEnabled = "cleanupEnabled"
         static let soundEnabled = "soundEnabled"
         static let pauseMediaWhileDictating = "pauseMediaWhileDictating"
-        static let engine = "engine"
-        static let whisperModel = "whisperModel"
         /// Legacy (before FLU-5), as above.
         static let smartCleanup = "smartCleanup"
         static let compareMode = "compareMode"
@@ -297,7 +243,6 @@ final class Settings {
         static let learnFromEdits = "learnFromEdits"
         static func style(_ category: AppCategory) -> String { "style.\(category.rawValue)" }
         // Clement's switches
-        static let smartCleanupOnWhisper = "smartCleanupOnWhisper"
         static let appAwareStylesEnabled = "appAwareStylesEnabled"
         static let snippetsEnabled = "snippetsEnabled"
         static let commandModeEnabled = "commandModeEnabled"
@@ -313,10 +258,6 @@ final class Settings {
         pushToTalkKey = PushToTalkKey(rawValue: raw) ?? .optionSpace
         selectedMicrophoneUID = defaults.string(forKey: Keys.selectedMicrophoneUID) ?? "default"
         selectedMicrophoneName = defaults.string(forKey: Keys.selectedMicrophoneName)
-        // Nothing stored: no explicit choice, the language decides (FLU-29). Parakeet for
-        // French and Auto, used once downloaded; Apple, which comes with macOS, until then.
-        engineChoice = SpeechEngineChoice(rawValue: defaults.string(forKey: Keys.engine) ?? "")
-        whisperModel = defaults.string(forKey: Keys.whisperModel) ?? WhisperModels.defaultVariant
 
         // MARK: FLU-5 text
         // The level is stored as soon as it is first derived, so the migration from the two
@@ -353,7 +294,6 @@ final class Settings {
         learnFromEdits = defaults.object(forKey: Keys.learnFromEdits) as? Bool ?? false
         // MARK: end FLU-5 text
 
-        smartCleanupOnWhisper = defaults.object(forKey: Keys.smartCleanupOnWhisper) as? Bool ?? false
         appAwareStylesEnabled = defaults.object(forKey: Keys.appAwareStylesEnabled) as? Bool ?? true
         snippetsEnabled = defaults.object(forKey: Keys.snippetsEnabled) as? Bool ?? true
         commandModeEnabled = defaults.object(forKey: Keys.commandModeEnabled) as? Bool ?? true
@@ -361,7 +301,9 @@ final class Settings {
         commandModeKey = PushToTalkKey(rawValue: rawCommand) ?? .commandOption
         learnFrequentTerms = defaults.object(forKey: Keys.learnFrequentTerms) as? Bool ?? false
 
+        #if !FLUENCE_WITHOUT_WISPR
         compareMode = defaults.object(forKey: Keys.compareMode) as? Bool ?? false
+        #endif
         cloudProvider = CloudProvider(rawValue: defaults.string(forKey: Keys.cloudProvider) ?? "")
         soundEnabled = defaults.object(forKey: Keys.soundEnabled) as? Bool ?? true
         pauseMediaWhileDictating = defaults.object(forKey: Keys.pauseMediaWhileDictating) as? Bool ?? true
@@ -373,25 +315,12 @@ final class Settings {
         lastTranscriptShortcuts = defaults.object(forKey: Keys.lastTranscriptShortcuts) as? Bool ?? true
     }
 
-    /// The level that actually runs for the current engine: with Whisper the model passes
-    /// are skipped unless asked for, since Whisper's own output is already punctuated.
-    var effectiveCleanupLevel: CleanupLevel {
-        if engine == .whisper, !smartCleanupOnWhisper, cleanupLevel.usesModel { return .light }
-        return cleanupLevel
-    }
+    /// The level that actually runs (kept as the one place the cleanup level is read).
+    var effectiveCleanupLevel: CleanupLevel { cleanupLevel }
 
-    /// Quick language switch (⌥L, the HUD pill): Français ⇄ English, plus Auto with Whisper,
-    /// which detects the language itself.
+    /// Quick language switch (⌥L, the HUD pill): Français ⇄ English.
     func toggleLanguage() {
-        if activeEngine == .whisper {
-            dictationLanguage = switch dictationLanguage {
-            case .french: .english
-            case .english: .auto
-            default: .french
-            }
-        } else {
-            dictationLanguage = dictationLanguage == .french ? .english : .french
-        }
+        dictationLanguage = dictationLanguage == .french ? .english : .french
         if activeEngine == .apple {
             let locale = dictationLanguage.locale
             Task.detached(priority: .utility) {
@@ -409,23 +338,10 @@ final class Settings {
             Task.detached(priority: .utility) {
                 await AppleSpeechEngine.prewarm(locale: locale)
             }
-        case .whisper:
-            // Only a model already on disk: choosing Whisper must not start a download
-            // nobody asked for. The settings and the menu offer that explicitly.
-            let model = whisperModel
-            guard WhisperModels.isDownloaded(variant: model) else { return }
-            Task.detached(priority: .utility) {
-                try? await WhisperModels.shared.prepare(variant: model)
-            }
         case .parakeet:
             guard ParakeetModels.isDownloaded else { return }
             Task.detached(priority: .utility) {
                 _ = try? await ParakeetModels.shared.manager()
-            }
-        case .cohere:
-            guard CohereModels.isDownloaded else { return }
-            Task.detached(priority: .utility) {
-                try? await CohereModels.load()
             }
         }
     }

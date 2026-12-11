@@ -25,7 +25,7 @@ struct ThirdPartyNoticesTests {
 
         #expect(!resolved.pins.isEmpty)
         for pin in resolved.pins {
-            // A heading looks like "fluidaudio 0.17.5" or "whisperkit (argmax-oss-swift) 1.1.0".
+            // A heading looks like "fluidaudio 0.17.5" or "sparkle 2.10.0".
             #expect(
                 headings.contains { $0.contains(pin.identity.lowercased()) && $0.hasSuffix(" " + pin.state.version) },
                 "\(pin.identity) \(pin.state.version) is missing from THIRD-PARTY-NOTICES.txt: run `make notices`")
@@ -35,16 +35,8 @@ struct ThirdPartyNoticesTests {
     @Test func theModelsFluenceDownloadsAreCredited() throws {
         let notices = try String(contentsOf: Self.root.appendingPathComponent("Resources/THIRD-PARTY-NOTICES.txt"), encoding: .utf8)
         for model in ["parakeet-ultra-coreml", "parakeet-tdt-0.6b-v3-coreml",
-                      "speaker-diarization-coreml", "silero-vad-coreml", "whisperkit-coreml",
-                      "cohere-transcribe-03-2026-mlx-4bit"] {
+                      "speaker-diarization-coreml", "silero-vad-coreml"] {
             #expect(notices.contains(model), "\(model) is downloaded by Fluence and must be credited")
         }
-    }
-
-    /// FLU-149: code copied into the repository is credited like a package.
-    @Test func vendoredCodeIsCredited() throws {
-        let notices = try String(contentsOf: Self.root.appendingPathComponent("Resources/THIRD-PARTY-NOTICES.txt"), encoding: .utf8)
-        #expect(notices.contains("mlx-audio-swift v0.1.9"))
-        #expect(notices.contains("Copyright (c) 2025 Prince Canuma"))
     }
 }

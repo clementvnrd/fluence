@@ -20,19 +20,6 @@ public final class AutoLearningEngine {
     /// Termes et noms propres comptés dans les dictées (FLU-88), en mémoire seulement.
     private var frequentTerms = FrequentTerms()
 
-    /// Le contexte donné à Whisper avant la transcription : la fin de la dernière dictée si
-    /// elle date de moins de 45 s, puis quelques termes du dictionnaire de l'utilisateur,
-    /// en une phrase courte (`WhisperPrompt`).
-    public func buildPromptContext() -> String? {
-        // FLU-20: one short sentence, not a list of 35 terms (see `WhisperPrompt`).
-        let recent = lastInjectedDate.map { Date().timeIntervalSince($0) < 45.0 } ?? false
-        return WhisperPrompt.build(
-            previous: recent ? lastInjectedText : nil,
-            terms: DictionaryStore.shared.promptTerms,
-            french: Settings.shared.dictationLanguage == .french
-        )
-    }
-
     /// Enregistre une dictée terminée pour le suivi d'apprentissage.
     public func recordInjectedText(_ text: String) {
         self.lastInjectedText = text

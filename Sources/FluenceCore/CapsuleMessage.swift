@@ -79,7 +79,9 @@ extension CapsuleMessage {
 
     /// Compare mode types nothing, on purpose (FLU-140): said after every dictation, or it looks
     /// like a dictation that silently failed.
+    #if !FLUENCE_WITHOUT_WISPR  // FLU-158: compare mode is out of public builds
     public static let compared = CapsuleMessage(icon: .notTyped, title: "Rien n'est tapé", detail: "Mode comparaison activé", action: .openComparison)
+    #endif
 
     /// A short notice that is not a fault (« Dernière transcription copiée. »).
     public static func notice(_ text: String) -> CapsuleMessage {
@@ -387,40 +389,28 @@ public enum DictationRetry {
     }
 
     /// The engine for the automatic retry, or nil when there is none: once per dictation. A
-    /// failure or a loop is tried again on the same engine, as Whisper already does inside
-    /// itself for loops (so a Whisper loop is not tried a third time); an engine that did not
-    /// start hands the recording to another one.
+    /// failure or a loop is tried again on the same engine; an engine that did not start hands
+    /// the recording to another one.
     public static func automatic(
         after trigger: Trigger,
         engine: ComparedEngine,
         attempts: Int,
-        parakeetReady: Bool,
-        whisperReady: Bool
+        parakeetReady: Bool
     ) -> ComparedEngine? {
         guard attempts == 0 else { return nil }
         switch trigger {
         case .didNotStart:
-            let other = otherEngine(than: engine, parakeetReady: parakeetReady, whisperReady: whisperReady)
+            let other = otherEngine(than: engine, parakeetReady: parakeetReady)
             return other == engine ? nil : other
-        case .failed:
+        case .failed, .repeated:
             return engine
-        case .repeated:
-            // Cohere decodes greedily: the same audio would loop the same way (FLU-149).
-            if engine == .cohere {
-                let other = otherEngine(than: engine, parakeetReady: parakeetReady, whisperReady: whisperReady)
-                return other == engine ? nil : other
-            }
-            return engine == .whisper ? nil : engine
         }
     }
 
     /// *Réessayer*: the recording goes to another engine than the one that just failed, when
-    /// one is on disk — never one that would need a download.
-    public static func otherEngine(than failed: ComparedEngine, parakeetReady: Bool, whisperReady: Bool) -> ComparedEngine {
-        switch failed {
-        case .parakeet: .apple
-        case .whisper, .cohere: parakeetReady ? .parakeet : .apple
-        case .apple: parakeetReady ? .parakeet : (whisperReady ? .whisper : .apple)
-        }
+    /// one is on disk — never one that would need a download. Apple is Parakeet's.
+    public static func otherEngine(than failed: ComparedEngine, parakeetReady: Bool) -> ComparedEngine {
+        failed == .parakeet || !parakeetReady ? .apple : .parakeet
     }
+
 }

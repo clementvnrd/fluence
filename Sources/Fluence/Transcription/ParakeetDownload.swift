@@ -3,7 +3,7 @@ import FluidAudio
 import Foundation
 import Observation
 
-/// A model download as the UI shows it (Parakeet's, FLU-29; Cohere's, FLU-149).
+/// A model download as the UI shows it (Parakeet's, FLU-29).
 enum ModelDownloadPhase: Equatable {
     case idle
     /// 0…1 of the bytes.

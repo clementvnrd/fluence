@@ -163,8 +163,8 @@ public enum HotkeyStatus: Equatable, Sendable {
 
 extension ShortcutLabel {
     /// The main window's status chip (Clement, FLU-37): the real shortcut, then the engine —
-    /// « ⌥ Espace · Parakeet ». No « Raccourci », no language: Parakeet and Whisper are
-    /// multilingual, and the same rule holds for every engine.
+    /// « ⌥ Espace · Parakeet ». No « Raccourci », no language: Parakeet is multilingual, and
+    /// the same rule holds for every engine.
     public static func status(shortName: String, engine: String, hotkey: HotkeyStatus) -> String {
         switch hotkey {
         case .active: display(shortName) + " · " + engine

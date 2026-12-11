@@ -25,9 +25,9 @@ struct TranscriptionChunk: Sendable {
 
 /// The seam that keeps Fluence engine-agnostic.
 ///
-/// Every engine is an actor conforming to it: Apple's `SpeechAnalyzer` (the default, part of
-/// macOS 26, nothing to download), Parakeet through FluidAudio on Core ML and the Neural Engine,
-/// and Whisper through WhisperKit. Another engine is one more conformance.
+/// Every engine is an actor conforming to it: Parakeet through FluidAudio on Core ML and the
+/// Neural Engine, Apple's `SpeechAnalyzer` (part of macOS 26) standing in until Parakeet is
+/// downloaded, and the cloud on top (`CloudEngine`). Another engine is one more conformance.
 protocol TranscriptionEngine: Actor {
     /// The audio format the engine wants; `AudioCapture` converts the microphone to it. Nil
     /// when the engine has none the app can use, and the controller fails with `noAudioFormat`.

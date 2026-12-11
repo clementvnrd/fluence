@@ -98,7 +98,7 @@ enum SelfTest {
         }
 
         step("settings") {
-            _ = Settings.shared.engine
+            _ = Settings.shared.activeEngine
             _ = NotetakerSettings.shared.detectMeetings
             return nil
         }

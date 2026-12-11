@@ -1,4 +1,3 @@
-import CohereMLX
 import FluenceCore
 import FluidAudio
 import Foundation
@@ -17,34 +16,16 @@ final class SpeechModelStore {
     private(set) var failure: String?
     private var isRefreshing = false
 
-    /// Where each model's folder is. FluidAudio's own cache paths, and the WhisperKit folder
-    /// `WhisperModels` downloads into.
+    /// Where each model's folder is. FluidAudio's own cache paths, and the folders the removed
+    /// Whisper and Cohere engines downloaded into (FLU-158), kept so they can be deleted.
     nonisolated static func folder(for model: SpeechModel) -> URL {
         switch model {
         case .parakeetUltra: AsrModels.defaultCacheDirectory(for: .ultra)
         case .parakeetV3: AsrModels.defaultCacheDirectory(for: .v3)
         case .parakeetVocabulary: CtcModels.defaultCacheDirectory(for: .ctc110m)
-        case .whisperBase, .whisperSmall, .whisperTurbo:
-            WhisperModels.downloadDirectory
-                .appendingPathComponent("models/argmaxinc/whisperkit-coreml", isDirectory: true)
-                .appendingPathComponent(model.whisperVariant ?? model.rawValue, isDirectory: true)
-        case .cohere: CohereModels.folder
+        case .whisper: AppPaths.support.appendingPathComponent("WhisperModels", isDirectory: true)
+        case .cohere: AppPaths.support.appendingPathComponent("CohereTranscribe", isDirectory: true)
         }
-    }
-
-    private var settingsSnapshot: SpeechModelSettings {
-        let settings = Settings.shared
-        let engine: SpeechModelSettings.Engine = switch settings.engine {
-        case .apple: .apple
-        case .whisper: .whisper
-        case .parakeet: .parakeet
-        case .cohere: .cohere
-        }
-        return SpeechModelSettings(
-            engine: engine,
-            whisperVariant: settings.whisperModel,
-            compareMode: settings.compareMode
-        )
     }
 
     /// Measures the folders off the main thread (3 GB of Whisper is thousands of files).
@@ -53,20 +34,14 @@ final class SpeechModelStore {
         isRefreshing = true
         defer { isRefreshing = false }
         let sizes = await Task.detached(priority: .utility) { Self.measure() }.value
-        installed = SpeechModelInventory.installed(sizes: sizes, settings: settingsSnapshot)
+        installed = SpeechModelInventory.installed(sizes: sizes)
     }
 
-    /// The usage again, without measuring: after a setting changes.
-    func reclassify() {
-        let sizes = Dictionary(uniqueKeysWithValues: installed.map { ($0.model, $0.bytes) })
-        installed = SpeechModelInventory.installed(sizes: sizes, settings: settingsSnapshot)
-    }
-
-    /// Moves the model's folder to the Trash. Refused for a model in use with the current
-    /// settings, checked again here rather than trusted from the row that was clicked.
+    /// Moves the model's folder to the Trash. Refused for a model in use, checked again here
+    /// rather than trusted from the row that was clicked.
     func moveToTrash(_ model: SpeechModel) async {
         failure = nil
-        guard model.usage(settingsSnapshot) == nil else {
+        guard !model.isUsed else {
             failure = "\(model.displayName) est utilisé : rien n'a été supprimé."
             return
         }
@@ -76,13 +51,6 @@ final class SpeechModelStore {
                 try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
             }.value
             Log.app.info("speech model moved to the Trash: \(model.rawValue, privacy: .public)")
-            if let variant = model.whisperVariant {
-                await WhisperModels.shared.forget(variant: variant)
-            }
-            if model == .cohere {
-                await CohereRunner.shared.unload()
-                CohereDownload.shared.refresh()
-            }
         } catch {
             Log.app.error("speech model not moved to the Trash: \(model.rawValue, privacy: .public) — \(error.localizedDescription, privacy: .public)")
             Diagnostics.error("speech.model.trash", error)

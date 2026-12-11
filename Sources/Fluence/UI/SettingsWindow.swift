@@ -215,7 +215,7 @@ struct DictationSettingsSection: View {
                 ))
             }
             RowDivider()
-            SettingsRow(systemImage: "arrow.triangle.swap", title: "Bascule rapide de langue", subtitle: settings.engine == .whisper ? "Français ⇄ English ⇄ Auto" : "Français ⇄ English") {
+            SettingsRow(systemImage: "arrow.triangle.swap", title: "Bascule rapide de langue", subtitle: "Français ⇄ English") {
                 HStack(spacing: 6) {
                     KeyCap(text: "⌥L")
                     CapButton(title: settings.dictationLanguage.displayName, height: 24) { settings.toggleLanguage() }
@@ -521,62 +521,23 @@ struct TranscriptionSettingsSection: View {
         .task {
             await models.refresh()
             ParakeetDownload.shared.refresh()
-            CohereDownload.shared.refresh()
         }
-        .onChange(of: settings.engine) { models.reclassify() }
-        .onChange(of: settings.whisperModel) { models.reclassify() }
-        .onChange(of: settings.compareMode) { models.reclassify() }
 
         if showsAdvanced {
-            SectionCard {
-                SettingsRow(systemImage: "waveform", title: "Moteur vocal", info: settings.engine.explanation) {
-                    PillTabs(options: SpeechEngineChoice.allCases, title: \.shortName, selection: settings.engine, small: true) {
-                        settings.engine = $0
-                    }
-                }
-                if let engineCaveat {
-                    RowNote(text: engineCaveat, color: DS.Color.amberText)
-                }
-                // FLU-29: Parakeet selected (or the French default) but not on disk yet — its
-                // download, asked for here, with Apple standing in meanwhile.
-                if settings.isWaitingForParakeet {
-                    RowDivider()
+            // FLU-29: Parakeet not on disk yet — its download, asked for here, with Apple
+            // standing in meanwhile.
+            if settings.isWaitingForParakeet {
+                SectionCard {
                     ModelDownloadRow(download: ParakeetDownload.shared)
-                }
-                // FLU-149: Cohere chosen but not on disk — the language's usual engine stands in.
-                if settings.engine == .cohere, !CohereDownload.shared.isReady {
-                    RowDivider()
-                    ModelDownloadRow(download: CohereDownload.shared, standIn: settings.activeEngine.shortName)
-                }
-                if settings.engine == .whisper {
-                    RowDivider()
-                    SettingsRow(
-                        systemImage: "cpu",
-                        title: "Modèle Whisper",
-                        subtitle: WhisperModels.isDownloaded(variant: settings.whisperModel) ? nil : "Téléchargé à la première dictée"
-                    ) {
-                        MenuChip(title: WhisperModels.availableVariants.first { $0.id == settings.whisperModel }?.displayName ?? settings.whisperModel) {
-                            ForEach(WhisperModels.availableVariants) { variant in
-                                Button(variant.displayName) { settings.whisperModel = variant.id }
-                            }
-                        }
-                    }
-                    RowDivider()
-                    SettingsRow(
-                        systemImage: "bolt",
-                        title: "Nettoyage par le modèle avec Whisper",
-                        info: "Whisper ponctue déjà. Le modèle local ajoute environ 3,5 s ; sans lui, les niveaux Moyen et Élevé nettoient avec les règles."
-                    ) {
-                        RowToggle(isOn: $settings.smartCleanupOnWhisper, isEnabled: FoundationModelFormatter.isAvailable)
-                    }
                 }
             }
 
+            #if !FLUENCE_WITHOUT_WISPR
             SectionCard {
                 SettingsRow(
                     systemImage: "square.split.2x1",
                     title: "Mode comparaison",
-                    info: "Chaque dictée passe par les moteurs déjà téléchargés, côte à côte. Rien n'est tapé dans ce mode."
+                    info: "Chaque dictée passe par Apple et Parakeet, côte à côte. Rien n'est tapé dans ce mode."
                 ) {
                     HStack(spacing: DS.Space.snug) {
                         CapButton(title: "Ouvrir", height: 24) {
@@ -587,6 +548,7 @@ struct TranscriptionSettingsSection: View {
                     }
                 }
             }
+            #endif
 
             if !models.installed.isEmpty {
                 modelsCard
@@ -606,9 +568,10 @@ struct TranscriptionSettingsSection: View {
             hasKey: settings.cloudProvider.map(CloudKeys.shared.has) ?? false,
             compareMode: settings.compareMode
         )
-        let engine = settings.compareMode
-            ? "Mode comparaison"
-            : (sent == nil ? "Moteur : " : "Secours : ") + settings.activeEngine.compared.displayName
+        var engine = (sent == nil ? "Moteur : " : "Secours : ") + settings.activeEngine.compared.displayName
+        #if !FLUENCE_WITHOUT_WISPR
+        if settings.compareMode { engine = "Mode comparaison" }
+        #endif
         if models.installed.isEmpty { return engine }
         return engine + " · " + FrenchFormat.bytes(SpeechModelInventory.totalBytes(models.installed)) + " sur ce Mac"
     }
@@ -629,15 +592,12 @@ struct TranscriptionSettingsSection: View {
         if settings.cleanupLevel.usesModel, let reason = FoundationModelFormatter.unavailableReason {
             return "\(reason) En attendant, ce niveau nettoie avec les règles du niveau Léger."
         }
-        if settings.engine == .whisper, !settings.smartCleanupOnWhisper, settings.cleanupLevel.usesModel {
-            return "Avec Whisper, ce niveau n'utilise le modèle que si « Nettoyage par le modèle avec Whisper » est activé (Avancé)."
-        }
         return nil
     }
 
     // MARK: FLU-31 — models on this Mac
 
-    private static let modelsInfo = "Les modèles vocaux téléchargés. Ceux qui ne servent pas peuvent être supprimés ; Fluence les retélécharge si vous les choisissez à nouveau."
+    private static let modelsInfo = "Les modèles vocaux téléchargés. Ceux marqués « inutilisé » ne servent plus et peuvent être supprimés."
 
     /// Every model on disk with its size; *Supprimer…* only on the ones nothing uses, and
     /// nothing leaves the disk without the confirmation below.
@@ -672,19 +632,18 @@ struct TranscriptionSettingsSection: View {
                     await models.moveToTrash(model.model)
                     // FLU-29: Parakeet gone from disk means Apple again until it is fetched.
                     ParakeetDownload.shared.refresh()
-                    CohereDownload.shared.refresh()
                 }
             }
             Button("Annuler", role: .cancel) {}
         } message: { model in
-            Text("\(FrenchFormat.bytes(model.bytes)) libérés une fois la Corbeille vidée. Fluence le retélécharge si vous le choisissez à nouveau.")
+            Text("\(FrenchFormat.bytes(model.bytes)) libérés une fois la Corbeille vidée.")
         }
     }
 
     private var languageNote: String {
         switch settings.dictationLanguage {
         case .auto:
-            "Apple écoute dans la langue de votre Mac ; Whisper et Parakeet détectent la langue eux-mêmes. Le nettoyage reconnaît la langue de chaque dictée."
+            "Parakeet détecte la langue lui-même. Le nettoyage reconnaît la langue de chaque dictée."
         default:
             "Les moteurs et le nettoyage attendent : \(settings.dictationLanguage.displayName)."
         }
@@ -698,19 +657,9 @@ struct TranscriptionSettingsSection: View {
         default: "Hors anglais et français, le nettoyage corrige seulement les espaces et les majuscules."
         }
     }
-
-    /// FLU-24: on the French bench, Parakeet makes half Apple's errors on tech words and a
-    /// quarter of Whisper Small's through a webcam mic. Said where the choice is made.
-    private var engineCaveat: String? {
-        // Cohere beats Parakeet on a good mic (FLU-149): its ⓘ says where it does not.
-        guard settings.engine != .parakeet, settings.engine != .cohere,
-              settings.dictationLanguage == .french || settings.dictationLanguage == .auto
-        else { return nil }
-        return "Parakeet est plus précis en français."
-    }
 }
 
-/// What `ModelDownloadRow` shows and drives: Parakeet's or Cohere's download.
+/// What `ModelDownloadRow` shows and drives: Parakeet's download.
 @MainActor
 protocol ModelDownload: AnyObject, Observable {
     var phase: ModelDownloadPhase { get }
@@ -723,11 +672,6 @@ protocol ModelDownload: AnyObject, Observable {
 
 extension ParakeetDownload: ModelDownload {
     static var modelName: String { "Parakeet Ultra" }
-}
-
-extension CohereDownload: ModelDownload {
-    static var modelName: String { SpeechModel.cohere.displayName }
-    static var totalBytes: Int64 { CohereModel.totalBytes }
 }
 
 /// FLU-29 (mock-up 04): a model's download in Réglages › Transcription — a button before, a
@@ -781,17 +725,6 @@ private struct ModelDownloadRow<Download: ModelDownload>: View {
             "Environ " + FrenchFormat.bytes(Download.totalBytes) + " · \(standIn) en attendant"
         case .failed:
             "Échec du téléchargement · \(standIn) en attendant"
-        }
-    }
-}
-
-extension SpeechEngineChoice {
-    var explanation: String {
-        switch self {
-        case .apple: "Apple : le texte s'affiche pendant que vous parlez. Rien à télécharger ; moins précis sur les mots techniques."
-        case .whisper: "Whisper : le texte arrive au relâchement. Plus lent et moins précis que Parakeet en français."
-        case .parakeet: "Parakeet Ultra : le plus précis et le plus rapide, en français comme en anglais. Le texte arrive au relâchement. Recommandé."
-        case .cohere: "Cohere Transcribe : plus précis que Parakeet avec un bon micro, moins bon avec un micro de webcam ou dans le bruit. Dictée seulement : les réunions restent sur Parakeet."
         }
     }
 }
@@ -919,7 +852,7 @@ struct AboutSettingsSection: View {
             }
         }
 
-        RowNote(text: "Fluence est né d'une copie de murmur-youtube (per-simmons). Les modèles de transcription — Apple, Whisper (WhisperKit) et Parakeet (FluidAudio) — tournent sur ce Mac.")
+        RowNote(text: "Fluence est né d'une copie de murmur-youtube (per-simmons). Les modèles de transcription — Parakeet (FluidAudio) et, en attendant son téléchargement, Apple — tournent sur ce Mac.")
             .padding(.leading, -46)
     }
 }
