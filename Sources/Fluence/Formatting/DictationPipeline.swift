@@ -5,8 +5,9 @@ import FluenceDictionary
 /// From the engine's transcript to the text that gets typed (FLU-5 text).
 ///
 /// 1. **Snippets.** A dictation that *is* a trigger becomes its expansion, untouched. A
-///    trigger inside a dictation is swapped for a placeholder (⟦1⟧) so nothing below can
-///    change the expansion.
+///    trigger inside a dictation (when Réglages allows it, FLU-158) is swapped for a
+///    placeholder (⟦1⟧) so nothing below can change the expansion. {date} / {heure} are
+///    filled here.
 /// 2. **Language.** The one detected in this transcript (FLU-158: there is no language setting).
 /// 3. **Cleanup** at the chosen level: none, or the rules (Léger).
 /// 4. **Dictionary**, always — it is the guaranteed half of the dictionary and must not be
@@ -19,6 +20,8 @@ enum DictationPipeline {
         let corrections: [AppliedCorrection]
         /// How many snippets fired — a count for the log, never which ones.
         let snippetCount: Int
+        /// The first trigger that fired, for the capsule (FLU-158). Shown, never logged.
+        var trigger: String?
     }
 
     /// - Parameters:
@@ -33,11 +36,14 @@ enum DictationPipeline {
         let snippets = SnippetStore.shared.active
         let developer = settings.appAwareStylesEnabled && DeveloperTools.contains(bundleID: bundleID)
 
+        let now = Date()
         if let whole = SnippetMatcher.wholeUtterance(raw, snippets: snippets) {
-            return Output(text: whole.expansion, corrections: [], snippetCount: 1)
+            return Output(text: SnippetMatcher.fillVariables(whole.expansion, at: now), corrections: [], snippetCount: 1, trigger: whole.trigger)
         }
 
-        let (shielded, expansions) = SnippetMatcher.protect(raw, snippets: snippets)
+        let (shielded, stored) = SnippetMatcher.protect(raw, snippets: snippets, anywhere: settings.snippetsInSentence)
+        let expansions = stored.map { SnippetMatcher.fillVariables($0, at: now) }
+        let trigger = expansions.isEmpty ? nil : SnippetMatcher.matches(in: raw, snippets: snippets).first?.snippet.trigger
         let language = DictationLanguage.detect(
             shielded,
             selected: .auto,
@@ -67,7 +73,7 @@ enum DictationPipeline {
         let (corrected, corrections) = corrector.apply(to: cleaned)
 
         if let restored = SnippetMatcher.restore(corrected, expansions: expansions) {
-            return Output(text: restored, corrections: corrections, snippetCount: expansions.count)
+            return Output(text: restored, corrections: corrections, snippetCount: expansions.count, trigger: trigger)
         }
 
         // Only an injected formatter can get here — every built-in level keeps placeholders
@@ -76,6 +82,6 @@ enum DictationPipeline {
         Log.speech.info("snippet placeholders lost in cleanup — redoing it with the rules")
         let ruled = corrector.apply(to: LightCleanup.apply(shielded, language: language, developer: developer))
         let text = SnippetMatcher.restore(ruled.text, expansions: expansions) ?? ruled.text
-        return Output(text: text, corrections: ruled.applied, snippetCount: expansions.count)
+        return Output(text: text, corrections: ruled.applied, snippetCount: expansions.count, trigger: trigger)
     }
 }

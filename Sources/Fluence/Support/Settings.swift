@@ -126,10 +126,15 @@ final class Settings {
         didSet { defaults.set(appAwareStylesEnabled, forKey: Keys.appAwareStylesEnabled) }
     }
 
-    /// Expand voice snippets.
-    var snippetsEnabled: Bool {
-        didSet { defaults.set(snippetsEnabled, forKey: Keys.snippetsEnabled) }
+    /// FLU-158: a snippet trigger fires anywhere in a dictation (on), or only said alone (off).
+    var snippetsInSentence: Bool {
+        didSet { defaults.set(snippetsInSentence, forKey: Keys.snippetsInSentence) }
     }
+
+    /// FLU-158: the retired global snippets switch, as stored; `SnippetStore` reads it once.
+    var retiredSnippetsSwitch: Bool? { defaults.object(forKey: Keys.snippetsEnabled) as? Bool }
+
+    func forgetRetiredSnippetsSwitch() { defaults.removeObject(forKey: Keys.snippetsEnabled) }
 
     /// Command Mode: a second shortcut whose dictation is an instruction applied to the
     /// selected text instead of text to type.
@@ -202,6 +207,7 @@ final class Settings {
         // Clement's switches
         static let appAwareStylesEnabled = "appAwareStylesEnabled"
         static let snippetsEnabled = "snippetsEnabled"
+        static let snippetsInSentence = "snippetsInSentence"
         static let commandModeEnabled = "commandModeEnabled"
         static let commandModeKey = "commandModeKey"
     }
@@ -235,7 +241,7 @@ final class Settings {
         // MARK: end FLU-5 text
 
         appAwareStylesEnabled = defaults.object(forKey: Keys.appAwareStylesEnabled) as? Bool ?? true
-        snippetsEnabled = defaults.object(forKey: Keys.snippetsEnabled) as? Bool ?? true
+        snippetsInSentence = defaults.object(forKey: Keys.snippetsInSentence) as? Bool ?? true
         commandModeEnabled = defaults.object(forKey: Keys.commandModeEnabled) as? Bool ?? true
         let rawCommand = defaults.string(forKey: Keys.commandModeKey) ?? PushToTalkKey.commandOption.rawValue
         commandModeKey = PushToTalkKey(rawValue: rawCommand) ?? .commandOption

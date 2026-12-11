@@ -18,6 +18,8 @@ public struct CapsuleMessage: Equatable, Sendable {
         case notTyped
         /// Something failed: the amber triangle, the only amber on the capsule.
         case warning
+        /// A snippet fired (FLU-158): accent list glyph.
+        case snippet
     }
 
     /// The one button a message may carry.
@@ -59,9 +61,14 @@ public struct CapsuleMessage: Equatable, Sendable {
     }
 
     /// How long it stays: long enough to reach its button when it has one (Clement, FLU-29).
-    public var duration: TimeInterval { action == nil ? Self.plainDuration : Self.actionDuration }
+    public var duration: TimeInterval {
+        if icon == .snippet { return Self.snippetDuration }
+        return action == nil ? Self.plainDuration : Self.actionDuration
+    }
 
     public static let plainDuration: TimeInterval = 3
+    /// Long enough to see which snippet fired, short enough not to sit over the typed text.
+    public static let snippetDuration: TimeInterval = 1.5
     public static let actionDuration: TimeInterval = 6
 }
 
@@ -82,6 +89,12 @@ extension CapsuleMessage {
     #if !FLUENCE_WITHOUT_WISPR  // FLU-158: compare mode is out of public builds
     public static let compared = CapsuleMessage(icon: .notTyped, title: "Rien n'est tapé", detail: "Mode comparaison activé", action: .openComparison)
     #endif
+
+    /// A snippet fired in the dictation just typed (FLU-158): which one, so a misfire shows.
+    /// On screen only, never logged.
+    public static func snippet(trigger: String) -> CapsuleMessage {
+        CapsuleMessage(icon: .snippet, title: "Snippet " + FrenchFormat.quoted(trigger))
+    }
 
     /// A short notice that is not a fault (« Dernière transcription copiée. »).
     public static func notice(_ text: String) -> CapsuleMessage {
