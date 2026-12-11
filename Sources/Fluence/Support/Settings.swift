@@ -35,18 +35,6 @@ enum SpeechEngineChoice: String, CaseIterable, Sendable {
     }
 }
 
-// MARK: - Language (Clement's quick switch over FluenceCore's languages)
-
-extension DictationLanguage {
-    /// The pill on the HUD and the menu: FR, EN, AUTO…
-    var shortDisplay: String {
-        self == .auto ? "AUTO" : rawValue.uppercased()
-    }
-
-    /// The locale Apple's transcriber is asked for.
-    var locale: Locale { Locale(identifier: appleLocaleIdentifier(current: .current)) }
-}
-
 @MainActor
 @Observable
 final class Settings {
@@ -122,12 +110,6 @@ final class Settings {
         didSet { defaults.set(cleanupLevel.rawValue, forKey: Keys.cleanupLevel) }
     }
 
-    /// The language dictated in. Auto keeps the system locale for Apple's engine, lets
-    /// Parakeet detect, and has cleanup detect each transcript's language.
-    var dictationLanguage: DictationLanguage {
-        didSet { defaults.set(dictationLanguage.rawValue, forKey: Keys.dictationLanguage) }
-    }
-
     /// Re-read the text field after typing and offer, never add, words the user corrected.
     /// Off by default: it reads what is in the field around the dictation for 20 seconds.
     var learnFromEdits: Bool {
@@ -162,7 +144,7 @@ final class Settings {
 
     // MARK: end Clement's switches
 
-    /// "Tink" as the mic opens and on ⌥L, "Pop" when text lands, "Glass" after a comparison.
+    /// "Tink" as the mic opens, "Pop" when text lands, "Glass" after a comparison.
     var soundEnabled: Bool {
         didSet { defaults.set(soundEnabled, forKey: Keys.soundEnabled) }
     }
@@ -216,9 +198,6 @@ final class Settings {
         static let lastTranscriptShortcuts = "lastTranscriptShortcuts"
         // MARK: FLU-5 text
         static let cleanupLevel = "cleanupLevel"
-        static let dictationLanguage = "dictationLanguage"
-        /// Clement's build stored the language here, as "fr-FR", "en-US", "auto" or "system".
-        static let legacyLanguage = "language"
         static let learnFromEdits = "learnFromEdits"
         // Clement's switches
         static let appAwareStylesEnabled = "appAwareStylesEnabled"
@@ -250,16 +229,8 @@ final class Settings {
             cleanupLevel = migrated
             defaults.set(migrated.rawValue, forKey: Keys.cleanupLevel)
         }
-        // French by default, as in Clement's build; his own "language" value is read once if
-        // nothing is stored under the new key yet.
-        if let stored = DictationLanguage(rawValue: defaults.string(forKey: Keys.dictationLanguage) ?? "") {
-            dictationLanguage = stored
-        } else {
-            let migrated = LegacyMerge.dictationLanguage(fromLegacy: defaults.string(forKey: Keys.legacyLanguage))
-                ?? .french
-            dictationLanguage = migrated
-            defaults.set(migrated.rawValue, forKey: Keys.dictationLanguage)
-        }
+        // FLU-158: no language choice any more. Parakeet and the cloud detect it, cleanup
+        // detects each transcript's; a stored `dictationLanguage` is left in place, never read.
         learnFromEdits = defaults.object(forKey: Keys.learnFromEdits) as? Bool ?? false
         // MARK: end FLU-5 text
 
@@ -283,25 +254,13 @@ final class Settings {
         lastTranscriptShortcuts = defaults.object(forKey: Keys.lastTranscriptShortcuts) as? Bool ?? true
     }
 
-    /// Quick language switch (⌥L, the HUD pill): Français ⇄ English.
-    func toggleLanguage() {
-        dictationLanguage = dictationLanguage == .french ? .english : .french
-        if activeEngine == .apple {
-            let locale = dictationLanguage.locale
-            Task.detached(priority: .utility) {
-                await AppleSpeechEngine.prewarm(locale: locale)
-            }
-        }
-    }
-
     /// Prewarms the engine the next dictation runs on, in the background, so the first hold
     /// starts instantly. Never downloads Parakeet: until it is on disk Apple is the one warmed.
     func prewarmCurrentEngine() {
         switch activeEngine {
         case .apple:
-            let locale = dictationLanguage.locale
             Task.detached(priority: .utility) {
-                await AppleSpeechEngine.prewarm(locale: locale)
+                await AppleSpeechEngine.prewarm(locale: .current)
             }
         case .parakeet:
             guard ParakeetModels.isDownloaded else { return }

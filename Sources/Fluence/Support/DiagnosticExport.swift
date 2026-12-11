@@ -93,7 +93,6 @@ enum DiagnosticExport {
             // The mode only: the key never leaves the Keychain.
             ("cloudProvider", settings.cloudProvider?.rawValue ?? "none"),
             ("cleanupLevel", settings.cleanupLevel.rawValue),
-            ("dictationLanguage", settings.dictationLanguage.rawValue),
             ("pushToTalkKey", settings.pushToTalkKey.rawValue),
             // A device UID can carry the device's name: only whether one was chosen.
             ("microphone", settings.selectedMicrophoneUID == "default" ? "system" : "chosen"),

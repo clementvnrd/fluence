@@ -28,31 +28,29 @@ Les libellés peuvent varier légèrement d'une version de macOS à l'autre. Si 
 
 ## 3. Les autorisations
 
-Au premier lancement, une fenêtre **Configurer Fluence** vous guide : une autorisation après l'autre, avec un bouton qui ouvre le bon réglage et un voyant qui s'allume quand c'est fait.
+Au premier lancement, une fenêtre **Configurer Fluence** vous guide en cinq étapes : **Autorisations**, **Micro**, **Raccourcis**, **Essayer** et **Réunions** (facultative).
 
 | Autorisation | Pourquoi | Obligatoire ? |
 |---|---|---|
 | **Accessibilité** | Écrire le texte dicté dans l'app où vous êtes | Oui |
 | **Micro** | Entendre votre voix | Oui |
-| **Réunions** (son des appels) | Enregistrer l'autre côté d'un appel, seulement pendant une prise de notes | Non |
-| **Calendrier** | Donner un titre aux notes d'une réunion | Non |
+| **Calendrier** | Donner un titre aux notes d'une réunion | Non (étape Réunions) |
+| **Son des appels** | Enregistrer l'autre côté d'un appel, seulement pendant une prise de notes | Non : macOS le demande au premier appel |
 
 Pour *Accessibilité*, Fluence ouvre la liste de macOS : activez l'interrupteur à côté de Fluence. La fenêtre de configuration passe à la suite toute seule.
+
+À l'étape **Micro**, gardez **Automatique** ou choisissez un appareil : parlez, la barre doit bouger. À l'étape **Raccourcis**, maintenez chaque raccourci : « Reçu » s'affiche (rien n'est dicté à ce moment-là).
 
 ## 4. La première dictée
 
 1. Cliquez dans n'importe quel champ de texte (une note, un mail, un message).
 2. **Maintenez ⌥ Espace**, parlez, puis relâchez : le texte s'écrit à l'endroit du curseur.
 
-Au départ, Fluence utilise la reconnaissance vocale d'Apple, qui écoute dans la langue de votre Mac. En français, Fluence passe de lui-même à **Parakeet Ultra**, plus juste (notamment avec des mots techniques), dès que son modèle de voix est sur le Mac (environ 600 Mo, une seule fois). Une dictée ne le télécharge jamais : lancez le téléchargement vous-même, au choix :
+Fluence écrit avec **Parakeet Ultra**, son modèle de voix sur le Mac (environ 600 Mo, une seule fois). Le téléchargement démarre tout seul au premier lancement ; sa progression s'affiche dans la fenêtre de configuration et en haut du menu de la barre des menus. Pendant ce temps, la reconnaissance vocale d'Apple écrit vos dictées, dans la langue de votre Mac.
 
-- à l'étape **Télécharger Parakeet** de la fenêtre de configuration ;
-- dans **Réglages › Transcription › Avancé**, ligne **Parakeet Ultra**, bouton **Télécharger** ;
-- depuis l'icône de la barre des menus, **Télécharger les modèles Parakeet…**.
+Si le téléchargement échoue (pas de réseau), cliquez sur **Réessayer** en haut du menu de la barre des menus ; il reprend aussi au lancement suivant.
 
-Apple continue d'écrire vos dictées pendant le téléchargement.
-
-Pour changer de raccourci, de langue ou de micro : **Réglages**, dans la fenêtre Fluence ou depuis l'icône de la barre des menus.
+Pour changer de raccourci ou de micro : **Réglages**, dans la fenêtre Fluence ou depuis l'icône de la barre des menus.
 
 ## Mises à jour
 

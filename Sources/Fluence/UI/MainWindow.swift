@@ -163,7 +163,7 @@ private struct AppSidebar: View {
     }
 
     private var brandSubtitle: String {
-        "\(settings.dictationLanguage.displayName) • \(MicrophoneName.current(settings.selectedMicrophoneUID))"
+        MicrophoneName.current(settings.selectedMicrophoneUID)
     }
 
     /// « ⌥ Espace · Parakeet » (Clement, FLU-37): the configured shortcut and the engine — the

@@ -26,7 +26,6 @@ actor CloudEngine: TranscriptionEngine {
     private var key: String?
     /// Why there is no key: none saved, or the Keychain would not give it (A2-8).
     private var noKey = CloudError.noKey
-    private var language: String?
     private var terms: [String] = []
 
     /// After `finish()`: the history's engine name when the cloud's text was used.
@@ -50,9 +49,7 @@ actor CloudEngine: TranscriptionEngine {
         samples.removeAll(keepingCapacity: true)
         let (stream, continuation) = AsyncThrowingStream<TranscriptionChunk, Error>.makeStream()
         self.continuation = continuation
-        (language, terms) = await MainActor.run {
-            (Settings.shared.dictationLanguage.code, DictionaryStore.shared.biasPhrases(upTo: CloudProvider.termLimit))
-        }
+        terms = await MainActor.run { DictionaryStore.shared.biasPhrases(upTo: CloudProvider.termLimit) }
         do {
             key = try CloudKeys.shared.key(for: provider)
         } catch {
@@ -112,7 +109,8 @@ actor CloudEngine: TranscriptionEngine {
         if let key, sends {
             let request = CloudRequest.transcription(
                 key: key, wav: WAV.encode(samples, sampleRate: Int(rate)),
-                language: language, terms: terms
+                // FLU-158: no language code, the provider detects it.
+                language: nil, terms: terms
             )
             cloud = Task { try await CloudClient.transcript(request) }
         }

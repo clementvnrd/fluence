@@ -85,7 +85,7 @@ struct ShortcutRulesTests {
     }
 
     @Test func theRecorderRefusesFluencesOwnChords() {
-        for name in ["⌥ L", "⌃ ⌘ V", "⌃ ⌘ C"] {
+        for name in ["⌃ ⌘ V", "⌃ ⌘ C"] {
             #expect(ShortcutRules.refusal(for: combo(name), role: .dictation, other: nil) == .fluence, "\(name)")
             #expect(ShortcutRules.refusal(for: combo(name), role: .commandMode, other: nil) == .fluence, "\(name)")
         }
@@ -99,7 +99,8 @@ struct ShortcutRulesTests {
     }
 
     @Test func ordinaryCombinationsStayAllowed() {
-        for name in ["⌃ ⌥ D", "⌥ ⇧ Espace", "⌃ F5", "⌘ ⌥", "⌃ ⇧", "⌥ F1"] {
+        // ⌥ L switched the language until FLU-158 removed the choice: free again.
+        for name in ["⌃ ⌥ D", "⌥ ⇧ Espace", "⌃ F5", "⌘ ⌥", "⌃ ⇧", "⌥ F1", "⌥ L"] {
             #expect(ShortcutRules.refusal(for: combo(name), role: .dictation, other: nil) == nil, "\(name)")
         }
     }
@@ -122,7 +123,7 @@ struct ShortcutRulesTests {
     @Test func refusalsAreShortFrench() {
         let label = ShortcutLabel.display("⌘ C")
         #expect(ShortcutRules.message(.macOS, label: label) == "⌘\(nbsp)C : réservé à macOS")
-        #expect(ShortcutRules.message(.fluence, label: ShortcutLabel.display("⌥ L")) == "⌥\(nbsp)L : déjà utilisé par Fluence")
+        #expect(ShortcutRules.message(.fluence, label: ShortcutLabel.display("⌃ ⌘ V")) == "⌃\(nbsp)⌘\(nbsp)V : déjà utilisé par Fluence")
         #expect(ShortcutRules.message(.takenByDictation, label: label) == "Déjà pris par la dictée")
         #expect(ShortcutRules.message(.takenByCommandMode, label: label) == "Déjà pris par le Mode Commande")
     }

@@ -11,13 +11,13 @@ enum ModelDownloadPhase: Equatable {
     case failed
 }
 
-/// Parakeet Ultra's download, asked for and watched (FLU-29).
+/// Parakeet Ultra's download, started and watched (FLU-29).
 ///
-/// French and Auto default to Parakeet, but its ~600 MB are fetched only once the user says
-/// so — the onboarding's « Télécharger », or the card in Réglages › Transcription — never at a
-/// key-down. Until the model is complete on disk Apple's engine takes the dictations, and the
-/// capsule shows the download's progress in its icon slot. One download for the whole app:
-/// every place that shows it reads this object.
+/// Parakeet is always installed (FLU-158): its ~600 MB are fetched at launch when the model is
+/// missing, and again from the onboarding, the menu bar or Réglages › Transcription after a
+/// failure — never at a key-down. Until the model is complete on disk Apple's engine takes the
+/// dictations, and the capsule shows the download's progress in its icon slot. One download for
+/// the whole app: every place that shows it reads this object.
 @MainActor
 @Observable
 final class ParakeetDownload {
@@ -61,7 +61,7 @@ final class ParakeetDownload {
         phase = .downloading(0)
         attempt += 1
         let attempt = self.attempt
-        Log.speech.info("Parakeet: download started (asked for)")
+        Log.speech.info("Parakeet: download started")
         // The shared instance lives as long as the app: no weak capture to juggle.
         task = Task {
             do {

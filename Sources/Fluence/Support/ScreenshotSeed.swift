@@ -69,7 +69,7 @@ enum DevPreview {
         }
     }
 
-    /// `FLUENCE_PREVIEW_ONBOARDING`: opens the onboarding on that step (0 = Accessibilité).
+    /// `FLUENCE_PREVIEW_ONBOARDING`: opens the onboarding on that step (0 = Autorisations).
     static var onboardingStep: Int? {
         env?["FLUENCE_PREVIEW_ONBOARDING"].flatMap(Int.init)
     }

@@ -3,8 +3,8 @@ import FluenceCore
 import Observation
 import SwiftUI
 
-/// "Set up Fluence" (FLU-5): a first-run window that walks through the macOS permissions in
-/// plain words — what each one is for, whether it is on, and one button to the right place.
+/// "Set up Fluence" (FLU-5, FLU-158): a first-run window in five steps — the two permissions,
+/// the microphone, the shortcuts, a real try, and the optional meetings page.
 ///
 /// Shown at launch while Accessibility or the Microphone is missing, and from the menu at
 /// any time. An AppKit window rather than a SwiftUI scene so the app delegate can open it
@@ -19,7 +19,8 @@ final class OnboardingWindow {
     }
 
     private var window: NSWindow?
-    /// The app's dictation, for the « Essayer » step (FLU-37); set by the app delegate.
+    /// The app's dictation, for the « Raccourcis » and « Essayer » steps (FLU-37); set by the
+    /// app delegate.
     var controller: DictationController?
 
     func show() {
@@ -35,11 +36,16 @@ final class OnboardingWindow {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.isReleasedWhenClosed = false
+            // Closing tears the page down, so the « Micro » level meter and the shortcut probe
+            // stop with it.
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+                Task { @MainActor in OnboardingWindow.shared.closed() }
+            }
             self.window = window
         }
         guard let window else { return }
         AppPresence.shared.becomeRegular()
-        // Fresh each time it is opened, so it starts at whatever is still missing.
+        // Fresh each time it is opened.
         if !window.isVisible {
             window.contentViewController = NSHostingController(
                 rootView: OnboardingView(controller: controller) { [weak window] in window?.close() }
@@ -50,6 +56,11 @@ final class OnboardingWindow {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
+
+    private func closed() {
+        controller?.shortcutProbe = nil
+        window?.contentViewController = nil
+    }
 }
 
 // MARK: - Model
@@ -57,97 +68,61 @@ final class OnboardingWindow {
 @MainActor
 @Observable
 final class OnboardingModel {
-    /// Every step there can be, in order. Which ones a window shows is `steps`: a step that
-    /// does not apply (FLU-29's `transcription` once Parakeet is on disk) is left out, and the
-    /// numbering, the progress and Next / Back follow the list — a new step is one case here
-    /// and one line in `applies`.
     enum Step: Int, CaseIterable, Identifiable {
-        /// `systemAudio` is the meetings step: call detection and the call's sound (FLU-34).
-        /// `transcription` downloads Parakeet with the user's consent (FLU-29).
-        /// `tryIt` is « Essayer »: a first dictation typed into a field on the page (FLU-37).
-        /// `importer` brings in another dictation app's data (FLU-144).
-        case accessibility, microphone, transcription, systemAudio, calendar, tryIt, importer, ready
+        /// Micro and Accessibilité on one page. `tryIt` is « Essayer »: a first dictation typed
+        /// into a field on the page (FLU-37).
+        case permissions, microphone, shortcuts, tryIt, meetings
 
         var id: Int { rawValue }
 
         var name: String {
             switch self {
-            case .accessibility: "Accessibilité"
+            case .permissions: "Autorisations"
             case .microphone: "Micro"
-            case .transcription: "Transcription"
-            case .systemAudio: "Réunions"
-            case .calendar: "Calendrier"
+            case .shortcuts: "Raccourcis"
             case .tryIt: "Essayer"
-            case .importer: "Importer"
-            case .ready: "Prêt"
+            case .meetings: "Réunions"
             }
         }
-
-        var isOptional: Bool { self == .systemAudio || self == .calendar || self == .importer }
     }
 
-    /// The steps this window walks through, fixed when it opens: a download finishing
-    /// mid-way does not make its step vanish under the user.
+    /// The steps this window walks through, fixed when it opens.
     let steps: [Step]
-
-    enum Status: Equatable {
-        case granted
-        case missing
-        /// macOS offers no way to ask; it asks the user itself on first use.
-        case askedOnFirstUse
-        /// FLU-37: Accessibility was granted once and macOS no longer applies it.
-        case wedged
-    }
-
     var step: Step
-    private(set) var statuses: [Step: Status] = [:]
+
+    private(set) var accessibility = Permissions.accessibilityState
+    private(set) var hasMicrophone = Permissions.hasMicrophone
+    private(set) var hasCalendar = Permissions.hasCalendar
     /// FLU-37: « Réparer » was clicked; the page waits for the user to switch Fluence on again
     /// (« Réactivez Fluence ») and moves on by itself once macOS applies it.
     private(set) var isRepairing = false
+    /// FLU-144: another dictation app's data is on this Mac, so « Réunions » offers to import it.
+    let importFound = OtherAppsImport.anyFound
+
+    /// « Raccourcis »: which shortcut was held since the step opened (no dictation starts).
+    private(set) var dictationReceived = false
+    private(set) var commandReceived = false
 
     init() {
-        // Locals first: under @Observable the closures would otherwise capture `self`
-        // before `step` is initialized.
-        let initial = Self.readStatuses()
-        statuses = initial
-        let steps = Step.allCases.filter(Self.applies)
+        // The shortcuts are probed and the try types through the app's controller.
+        let steps = Step.allCases.filter { ![.shortcuts, .tryIt].contains($0) || OnboardingWindow.shared.controller != nil }
         self.steps = steps
-        // Start where the work is: the first grant still missing, or the end.
-        step = DevPreview.onboardingStep.flatMap(Step.init(rawValue:))
-            ?? steps.first { initial[$0] == .missing || initial[$0] == .wedged } ?? .ready
+        step = DevPreview.onboardingStep.flatMap(Step.init(rawValue:)) ?? .permissions
     }
 
-    /// Whether a step is part of this run of the window.
-    private static func applies(_ step: Step) -> Bool {
+    var permissionsGranted: Bool { accessibility == .granted && hasMicrophone }
+
+    /// 1-based position, for « Étape 2 sur 5 » and the step's circle.
+    func number(of step: Step) -> Int { (steps.firstIndex(of: step) ?? 0) + 1 }
+
+    /// Done: granted, tried, or a choice already walked past.
+    func isDone(_ step: Step) -> Bool {
         switch step {
-        case .transcription:
-            // FLU-29: only while Parakeet's model is not on disk — or its download is under way.
-            let download = ParakeetDownload.shared
-            download.refresh()
-            if DevPreview.onboardingStep == Step.transcription.rawValue { return true }
-            return !download.isReady || download.isDownloading
-        case .tryIt:
-            // FLU-37: the real dictation types into the page, so it needs the app's controller.
-            return OnboardingWindow.shared.controller != nil
-        case .importer:
-            // FLU-144: only when another app's data is on this Mac.
-            return OtherAppsImport.anyFound
-        default:
-            return true
+        case .permissions: permissionsGranted
+        case .microphone, .shortcuts: number(of: step) < number(of: self.step)
+        case .tryIt: tryDone
+        case .meetings: false
         }
-    }
-
-    /// The steps listed in the sidebar (`ready` is the end, not a step).
-    var listed: [Step] { steps.filter { $0 != .ready } }
-
-    /// 1-based position in the list, for « Étape 2 sur 5 » and the step's circle.
-    func number(of step: Step) -> Int { (listed.firstIndex(of: step) ?? 0) + 1 }
-
-    func status(of step: Step) -> Status? {
-        // « Essayer » is done once a dictation landed in its field; never auto-advanced.
-        if step == .tryIt { return tryDone ? .granted : nil }
-        if step == .importer { return importer.phase == .done ? .granted : nil }
-        return statuses[step]
     }
 
     // MARK: FLU-37 « Essayer »
@@ -160,20 +135,19 @@ final class OnboardingModel {
 
     func markTryDone() { tryDone = true }
 
-    /// FLU-144 « Importer »: read when the step opens, written on « Importer ».
-    let importer = OtherAppsImport()
+    func received(command: Bool) {
+        if command { commandReceived = true } else { dictationReceived = true }
+    }
 
-    /// Re-reads every grant. When the step on screen has just been granted, moves on by
-    /// itself — the user is in System Settings and shouldn't have to come back to click Next.
+    /// Re-reads every grant. When the permissions have just been granted, moves on by itself —
+    /// the user is in System Settings and shouldn't have to come back to click Next.
     func refresh() {
-        let previous = statuses
-        statuses = Self.readStatuses()
-        if statuses[.accessibility] == .granted { isRepairing = false }
-        if previous[step] != .granted, statuses[step] == .granted {
-            // On to the next step that still has something to say; steps already granted
-            // (the microphone, often) are not worth a stop.
-            step = steps.first { $0.rawValue > step.rawValue && statuses[$0] != .granted } ?? .ready
-        }
+        let wasGranted = permissionsGranted
+        accessibility = Permissions.accessibilityState
+        hasMicrophone = Permissions.hasMicrophone
+        hasCalendar = Permissions.hasCalendar
+        if accessibility == .granted { isRepairing = false }
+        if step == .permissions, !wasGranted, permissionsGranted { advance() }
     }
 
     func advance() {
@@ -194,34 +168,52 @@ final class OnboardingModel {
             refresh()
         }
     }
+}
 
-    private static func readStatuses() -> [Step: Status] {
-        let accessibility: Status = switch Permissions.accessibilityState {
-        case .granted: .granted
-        case .missing: .missing
-        case .wedged: .wedged
+/// The selected microphone's level while the « Micro » step is on screen: the same capture
+/// and routing as a dictation, so « Automatique » never opens a Bluetooth headset's microphone
+/// (which would switch it to call mode) unless that headset is chosen.
+@MainActor
+@Observable
+final class MicLevelMeter {
+    private(set) var level: Float = 0
+    @ObservationIgnored private let capture = AudioCapture()
+
+    func start(deviceUID: String) {
+        stop()
+        do {
+            try capture.start(
+                deviceUID: deviceUID,
+                onBuffer: { _ in },
+                onLevel: { [weak self] level, _ in Task { @MainActor in self?.level = level } },
+                onInterrupted: { [weak self] _ in Task { @MainActor in self?.level = 0 } }
+            )
+        } catch {
+            Log.audio.error("onboarding level meter: \(error.localizedDescription)")
         }
-        return [
-            .accessibility: accessibility,
-            .microphone: Permissions.hasMicrophone ? .granted : .missing,
-            // FLU-29: done once Parakeet is whole on disk.
-            .transcription: ParakeetDownload.shared.refresh() ? .granted : .missing,
-            .systemAudio: .askedOnFirstUse,
-            .calendar: Permissions.hasCalendar ? .granted : .missing,
-        ]
+    }
+
+    func stop() {
+        capture.stop()
+        level = 0
     }
 }
 
 // MARK: - View
 
-/// FLU-12 (mock-up 10): the steps down a sidebar with a progress bar, the current step on
-/// the right — a symbol, a title, what it is for in plain words, and one button.
+/// FLU-12 (mock-up 10), FLU-158 (s3 mock-ups): the steps down a sidebar with a progress bar,
+/// the current step on the right — a symbol, a title, its controls.
 private struct OnboardingView: View {
     let controller: DictationController?
     let onDone: () -> Void
 
     @State private var model = OnboardingModel()
     @State private var download = ParakeetDownload.shared
+    @State private var settings = Settings.shared
+    @State private var inputs = InputDevices.shared
+    @State private var meter = MicLevelMeter()
+    @State private var isImporting = false
+    @Bindable private var notetaker = NotetakerSettings.shared
     /// FLU-37: the « Essayer » field has the focus, so the dictation types into it.
     @FocusState private var tryFieldFocused: Bool
 
@@ -233,26 +225,44 @@ private struct OnboardingView: View {
         .ignoresSafeArea(.container, edges: .top)
         .frame(width: DS.Onboarding.size.width, height: DS.Onboarding.size.height)
         .task {
+            // FLU-158: Parakeet is always installed; a missing model starts downloading now.
+            download.start()
             while !Task.isCancelled {
                 model.refresh()
                 try? await Task.sleep(for: DS.Onboarding.poll)
             }
         }
         .task(id: model.step) {
+            // « Raccourcis »: a held shortcut is reported, no dictation starts.
+            controller?.shortcutProbe = model.step == .shortcuts ? { [model] in model.received(command: $0) } : nil
             // FLU-37: on « Essayer », only dictations from now on count, and the field takes
             // the focus (after the page has appeared, or the focus does not stick).
-            if model.step == .importer { model.importer.scan(includeDocuments: false) }
             guard model.step == .tryIt else { return }
             model.tryBaseline = controller?.lastEnding?.id ?? 0
             try? await Task.sleep(for: .milliseconds(150))
             tryFieldFocused = true
         }
+        .task(id: meterKey) {
+            // The microphone is open only while « Micro » is on screen, on the chosen device.
+            meter.stop()
+            guard model.step == .microphone, model.hasMicrophone else { return }
+            meter.start(deviceUID: settings.selectedMicrophoneUID)
+        }
+        .onDisappear {
+            controller?.shortcutProbe = nil
+            meter.stop()
+        }
         .onChange(of: tryPhase) { _, phase in
             guard phase == .success else { return }
             model.markTryDone()
-            // Return is « Terminer » now, not a new line in the field.
+            // Return is « Suivant » now, not a new line in the field.
             tryFieldFocused = false
         }
+        .sheet(isPresented: $isImporting) { ImportSheet() }
+    }
+
+    private var meterKey: String {
+        "\(model.step == .microphone && model.hasMicrophone) \(settings.selectedMicrophoneUID)"
     }
 
     /// FLU-37: which look the « Essayer » step has, from the controller and the field.
@@ -260,16 +270,14 @@ private struct OnboardingView: View {
         guard model.step == .tryIt, let controller else { return .waiting }
         let ending = controller.lastEnding.flatMap { $0.id > model.tryBaseline ? $0.kind : nil }
         return TryDictation.phase(
-            requiredGranted: Self.requiredGranted(model),
+            requiredGranted: model.permissionsGranted,
             isDictating: controller.state.isActive,
             lastEnding: ending,
             fieldHasText: !model.tryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         )
     }
 
-    private var isFinished: Bool {
-        model.step == .ready || (model.step == .tryIt && tryPhase == .success)
-    }
+    private var key: String { ShortcutLabel.display(settings.pushToTalkKey.shortName) }
 
     // MARK: Sidebar
 
@@ -286,7 +294,7 @@ private struct OnboardingView: View {
             .padding(.leading, 10)
             .padding(.bottom, DS.Space.wide)
 
-            ForEach(model.listed) { step in
+            ForEach(model.steps) { step in
                 Button {
                     withAnimation(DS.Motion.panel) { model.step = step }
                 } label: {
@@ -296,7 +304,7 @@ private struct OnboardingView: View {
             }
             Spacer()
             VStack(alignment: .leading, spacing: 6) {
-                Text(isFinished ? "Terminé" : "Étape \(model.number(of: model.step)) sur \(model.listed.count)")
+                Text("Étape \(model.number(of: model.step)) sur \(model.steps.count)")
                     .font(DS.Font.caption)
                     .foregroundStyle(DS.Color.inkSecondary)
                 GeometryReader { geometry in
@@ -306,6 +314,7 @@ private struct OnboardingView: View {
                     }
                 }
                 .frame(height: 4)
+                parakeetLine.padding(.top, DS.Space.snug)
             }
             .padding(.horizontal, 10)
             .padding(.bottom, DS.Space.wide)
@@ -318,15 +327,36 @@ private struct OnboardingView: View {
     }
 
     private var progress: CGFloat {
-        isFinished ? 1 : CGFloat(model.number(of: model.step)) / CGFloat(max(1, model.listed.count))
+        CGFloat(model.number(of: model.step)) / CGFloat(max(1, model.steps.count))
+    }
+
+    /// FLU-158: Parakeet's download, running on while the user moves through the steps.
+    @ViewBuilder
+    private var parakeetLine: some View {
+        if let fraction = download.fraction {
+            HStack(spacing: 5) {
+                Text("Parakeet").foregroundStyle(DS.Color.inkSecondary)
+                Spacer(minLength: 4)
+                Text("↓ " + FrenchFormat.percent(fraction)).monospacedDigit().foregroundStyle(DS.Color.accent)
+            }
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+        } else if download.phase == .failed {
+            Button { download.start() } label: {
+                Label("Parakeet : réessayer", systemImage: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(DS.Color.amberText)
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func stepRow(_ step: OnboardingModel.Step) -> some View {
         let isCurrent = model.step == step
-        let isDone = model.status(of: step) == .granted
+        let isDone = model.isDone(step)
+        let isWedged = step == .permissions && model.accessibility == .wedged
         return HStack(spacing: 10) {
             ZStack {
-                if model.status(of: step) == .wedged {
+                if isWedged {
                     // FLU-37: the switch shows on, macOS ignores it.
                     Circle().fill(DS.Color.meterAmber)
                     Image(systemName: "exclamationmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
@@ -345,13 +375,7 @@ private struct OnboardingView: View {
                 .font(.system(size: 13, weight: isCurrent ? .semibold : .regular))
                 .foregroundStyle(isCurrent || isDone ? DS.Color.ink : DS.Color.inkSecondary)
             Spacer(minLength: 0)
-            if step == .transcription, let fraction = download.fraction {
-                // FLU-29: the download runs on while the user moves through the other steps.
-                Text(FrenchFormat.percent(fraction))
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(DS.Color.accent)
-            } else if step.isOptional {
+            if step == .meetings {
                 Text("optionnel").font(.system(size: 10, weight: .medium)).foregroundStyle(DS.Color.silkscreen)
             }
         }
@@ -367,22 +391,23 @@ private struct OnboardingView: View {
 
     private var detail: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: page.symbol)
+            let head = self.head
+            Image(systemName: head.symbol)
                 .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(page.tone.color)
+                .foregroundStyle(head.tone.color)
                 .frame(width: 60, height: 60)
-                .background(Circle().fill(page.tone.halo))
+                .background(Circle().fill(head.tone.halo))
                 .padding(.bottom, DS.Space.wide)
             HStack(spacing: 6) {
-                Text(page.title)
+                Text(head.title)
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(DS.Color.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                if let info = page.info { InfoButton(text: info).padding(.top, 3) }
+                if let info = head.info { InfoButton(text: info).padding(.top, 3) }
             }
             .padding(.bottom, DS.Space.snug)
-            if !page.body.isEmpty {
-                Text(page.body)
+            if !head.body.isEmpty {
+                Text(head.body)
                     .font(DS.Font.body)
                     .foregroundStyle(DS.Color.inkSecondary)
                     .lineSpacing(3)
@@ -390,62 +415,7 @@ private struct OnboardingView: View {
                     .padding(.bottom, DS.Space.wide)
             }
 
-            if model.step == .systemAudio {
-                DetectionSwitch().padding(.bottom, DS.Space.wide)
-            }
-
-            if let repair = repairPhase {
-                // FLU-37 (mock-up 01, variant A): Fluence's row in System Settings, drawn.
-                AccessibilityRowSketch(isOn: repair == .wedged)
-                if repair == .waitingForUser {
-                    HStack(spacing: 8) {
-                        SpinningArc(size: 13, lineWidth: 2)
-                        Text("En attente de macOS…").font(DS.Font.caption).foregroundStyle(DS.Color.inkSecondary)
-                    }
-                    .padding(.top, DS.Space.base)
-                }
-            } else if model.step == .tryIt {
-                // FLU-37 (mock-up 02): the field the real dictation types into.
-                TryField(
-                    phase: tryPhase,
-                    key: key,
-                    text: $model.tryText,
-                    liveText: controller?.transcript ?? "",
-                    level: controller?.level ?? 0,
-                    focus: $tryFieldFocused
-                )
-                .padding(.top, page.body.isEmpty ? DS.Space.base : 0)
-                if tryPhase == .success { ShortcutsLink().padding(.top, DS.Space.base) }
-            } else if model.step == .transcription {
-                ParakeetModelCard(download: download)
-                if download.isDownloading {
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle").font(.system(size: 11, weight: .medium))
-                        Text("Apple est utilisé en attendant.")
-                    }
-                    .font(DS.Font.caption)
-                    .foregroundStyle(DS.Color.inkSecondary)
-                    .padding(.top, DS.Space.base)
-                }
-            } else if model.step == .importer {
-                ImportContent(model: model.importer)
-            } else if model.step == .ready {
-                if Self.requiredGranted(model) { ShortcutLegend() }
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(page.facts, id: \.text) { fact in
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: fact.symbol)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(DS.Color.accent)
-                                .frame(width: 16)
-                                .padding(.top, 1)
-                            Text(fact.text).font(DS.Font.body).foregroundStyle(DS.Color.ink).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    statusLine
-                }
-            }
+            content
             Spacer(minLength: DS.Space.base)
             controls
         }
@@ -457,23 +427,238 @@ private struct OnboardingView: View {
     }
 
     @ViewBuilder
-    private var statusLine: some View {
-        switch model.status(of: model.step) {
-        case .granted:
-            GrantBadge(text: "Autorisé", isOK: true).padding(.top, DS.Space.snug)
-        case .askedOnFirstUse:
-            Text(model.step == .systemAudio ? Self.meetingPreparationLine : "macOS le demande à la première utilisation.")
-                .font(DS.Font.caption)
-                .foregroundStyle(DS.Color.inkSecondary)
-                .padding(.top, DS.Space.snug)
-        case .missing, .wedged, nil:
-            EmptyView()
+    private var content: some View {
+        if let repair = repairPhase {
+            // FLU-37 (mock-up 01, variant A): Fluence's row in System Settings, drawn.
+            AccessibilityRowSketch(isOn: repair == .wedged)
+            if repair == .waitingForUser {
+                HStack(spacing: 8) {
+                    SpinningArc(size: 13, lineWidth: 2)
+                    Text("En attente de macOS…").font(DS.Font.caption).foregroundStyle(DS.Color.inkSecondary)
+                }
+                .padding(.top, DS.Space.base)
+            }
+        } else {
+            switch model.step {
+            case .permissions: permissions
+            case .microphone: microphones
+            case .shortcuts: shortcuts
+            case .tryIt:
+                // FLU-37 (mock-up 02): the field the real dictation types into.
+                TryField(
+                    phase: tryPhase,
+                    key: key,
+                    text: $model.tryText,
+                    liveText: controller?.transcript ?? "",
+                    level: controller?.level ?? 0,
+                    focus: $tryFieldFocused
+                )
+                if tryPhase == .success { ShortcutsLink().padding(.top, DS.Space.base) }
+            case .meetings: meetings
+            }
         }
     }
 
+    // MARK: 1 — Autorisations
+
+    private var permissions: some View {
+        VStack(alignment: .leading, spacing: DS.Space.snug) {
+            WellRow(symbol: "mic.fill", title: "Micro", isHighlighted: !model.hasMicrophone) {
+                if model.hasMicrophone {
+                    GrantBadge(text: "Autorisé", isOK: true)
+                } else {
+                    InfoButton(text: "Pour vous entendre pendant une dictée, ou une réunion que vous avez acceptée. Retirable à tout moment dans Réglages Système.", subject: "Micro")
+                    PrimaryButton(title: Permissions.microphoneUndecided ? "Autoriser" : "Ouvrir Réglages", height: 26) {
+                        if Permissions.microphoneUndecided {
+                            Task { _ = await Permissions.requestMicrophone() }
+                        } else {
+                            Permissions.openMicrophoneSettings()
+                        }
+                    }
+                }
+            }
+            WellRow(symbol: "accessibility", title: "Accessibilité", isHighlighted: model.accessibility != .granted) {
+                if model.accessibility == .granted {
+                    GrantBadge(text: "Autorisé", isOK: true)
+                } else {
+                    InfoButton(text: "Pour voir votre raccourci dans toutes les apps et taper le texte au curseur. Fluence ignore toutes les autres touches. "
+                        + "Sans elle, seuls les raccourcis avec une touche (\(PushToTalkKey.keyedExample)) marchent, et le texte reste dans Transcriptions.", subject: "Accessibilité")
+                    // FLU-37: macOS's prompt first (it puts Fluence in the list), System Settings next.
+                    PrimaryButton(title: Permissions.accessibilityPromptShown ? "Ouvrir Réglages" : "Autoriser", height: 26) {
+                        Permissions.requestAccessibility()
+                    }
+                }
+            }
+            HStack(spacing: 6) {
+                Image(systemName: settings.anyCloud == nil ? "lock.fill" : "scope").font(.system(size: 10))
+                // FLU-134: in Précis the sound does leave this computer.
+                Text(settings.anyCloud.map(TranscriptionRoute.sentNote) ?? "Le son ne quitte pas ce Mac.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(DS.Font.caption)
+            .foregroundStyle(DS.Color.inkSecondary)
+            .padding(.top, DS.Space.snug)
+        }
+    }
+
+    // MARK: 2 — Micro
+
+    private var microphones: some View {
+        ScrollView {
+            VStack(spacing: DS.Space.snug) {
+                microphoneCard(nil)
+                ForEach(inputs.list) { microphoneCard($0) }
+            }
+        }
+        .scrollIndicators(.automatic)
+    }
+
+    /// One choice: « Automatique » (nil, which names the microphone it picks) or a device. The
+    /// chosen one shows its live level.
+    private func microphoneCard(_ device: AudioInputDevice?) -> some View {
+        let isSelected = device.map { settings.selectedMicrophoneUID == $0.id }
+            ?? (MicrophoneAvailability.state(selectedUID: settings.selectedMicrophoneUID, availableUIDs: []) == .system)
+        let name = device?.name ?? "Automatique"
+        return Button {
+            settings.selectMicrophone(device)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(isSelected ? DS.Color.accent : DS.Color.silkscreen)
+                    Image(systemName: device?.iconName ?? "wand.and.stars")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(isSelected ? DS.Color.accent : DS.Color.inkSecondary)
+                        .frame(width: 20)
+                    Text(name).font(isSelected ? DS.Font.bodyEmphasis : DS.Font.body).foregroundStyle(DS.Color.ink).lineLimit(1)
+                    if device == nil { AccentChip(text: "Recommandé") }
+                    Spacer(minLength: 0)
+                }
+                if isSelected {
+                    HStack(spacing: 10) {
+                        if model.hasMicrophone {
+                            MiniWave(isActive: true, level: meter.level, count: 24, maxHeight: 12)
+                        } else {
+                            GrantBadge(text: "Micro non autorisé", isOK: false)
+                        }
+                        Spacer(minLength: 8)
+                        if device == nil {
+                            Text(MicrophoneName.inUse(inputs.list, selectedUID: MicrophoneAvailability.systemUID)?.name ?? "Micro système")
+                                .font(DS.Font.caption)
+                                .foregroundStyle(DS.Color.inkSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.leading, 58)
+                }
+            }
+            .padding(.horizontal, DS.Space.roomy)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? DS.Color.selection : DS.Color.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isSelected ? DS.Color.accent.opacity(0.6) : .clear, lineWidth: 1.5)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    // MARK: 3 — Raccourcis
+
+    @ViewBuilder
+    private var shortcuts: some View {
+        if let controller {
+            VStack(alignment: .leading, spacing: DS.Space.snug) {
+                WellRow(symbol: "waveform", title: "Dicter") {
+                    received(model.dictationReceived)
+                    ShortcutRecorder(controller: controller, isCommand: false)
+                    // The switch's column in the row below, so both recorders line up.
+                    Color.clear.frame(width: 34, height: 1)
+                }
+                WellRow(
+                    symbol: "wand.and.rays",
+                    title: "Mode Commande",
+                    info: "Sélectionnez un texte, maintenez le raccourci et dites comment le réécrire."
+                ) {
+                    if settings.commandModeEnabled {
+                        received(model.commandReceived)
+                        ShortcutRecorder(controller: controller, isCommand: true)
+                    }
+                    RowToggle(isOn: Binding(
+                        get: { settings.commandModeEnabled },
+                        set: { on in
+                            if on { ShortcutChoice.enableCommandMode() } else { settings.commandModeEnabled = false }
+                            controller.reloadHotkey()
+                        }
+                    ), label: "Mode Commande")
+                    .frame(width: 34)
+                }
+                if settings.commandModeEnabled, !FoundationModelFormatter.isAvailable {
+                    Text("Le Mode Commande nécessite Apple Intelligence sur ce Mac.")
+                        .font(DS.Font.caption)
+                        .foregroundStyle(DS.Color.amberText)
+                        .padding(.leading, 4)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func received(_ isReceived: Bool) -> some View {
+        if isReceived {
+            GrantBadge(text: "Reçu", isOK: true)
+        } else {
+            Text("À tester").font(DS.Font.caption).foregroundStyle(DS.Color.silkscreen).fixedSize()
+        }
+    }
+
+    // MARK: 5 — Réunions
+
+    private var meetings: some View {
+        VStack(alignment: .leading, spacing: DS.Space.snug) {
+            WellRow(symbol: "phone.bubble", title: "Proposer des notes pendant un appel") {
+                RowToggle(isOn: $notetaker.detectMeetings, label: "Proposer des notes pendant un appel")
+            }
+            WellRow(
+                symbol: "calendar",
+                title: "Calendrier : nommer les réunions",
+                info: "Les notes reprennent le titre de l'événement et les invités. Le calendrier est lu sur ce Mac, rien n'en est envoyé."
+            ) {
+                if model.hasCalendar {
+                    GrantBadge(text: "Autorisé", isOK: true)
+                } else {
+                    CapButton(title: Permissions.calendarUndecided ? "Autoriser" : "Ouvrir Réglages", height: 26) {
+                        if Permissions.calendarUndecided {
+                            Task { _ = await Permissions.requestCalendar() }
+                        } else {
+                            Permissions.openCalendarSettings()
+                        }
+                    }
+                }
+            }
+            // FLU-144: only when another app's data is on this Mac.
+            if model.importFound {
+                WellRow(symbol: ImportCopy.symbol, title: ImportCopy.title, info: ImportCopy.info(settings.historyRetention)) {
+                    CapButton(title: "Importer…", height: 26) { isImporting = true }
+                }
+            }
+            Text("Rien n'est enregistré sans votre clic.")
+                .font(DS.Font.caption)
+                .foregroundStyle(DS.Color.inkSecondary)
+                .padding(.top, DS.Space.snug)
+        }
+    }
+
+    // MARK: Controls
+
     private var controls: some View {
         HStack(spacing: DS.Space.snug) {
-            if model.step != .accessibility {
+            if model.step != model.steps.first {
                 Button("Retour") { withAnimation(DS.Motion.panel) { model.back() } }
                     .buttonStyle(.plain)
                     .font(DS.Font.label)
@@ -494,51 +679,23 @@ private struct OnboardingView: View {
                         Permissions.openAccessibilitySettings()
                     }
                 }
+            } else if model.step == .permissions, !model.permissionsGranted {
+                // Moves on with the permissions still off, so the step never looks done.
+                CapButton(title: "Plus tard", height: 32) {
+                    withAnimation(DS.Motion.panel) { model.advance() }
+                }
+                .keyboardShortcut(.cancelAction)
             } else if model.step == .tryIt, tryPhase != .success {
                 // Skippable: dictation works the same without the test.
                 CapButton(title: "Passer", height: 32) {
                     withAnimation(DS.Motion.panel) { model.advance() }
                 }
                 .keyboardShortcut(.cancelAction)
-            } else if isFinished {
+            } else if model.step == model.steps.last {
                 DefaultActionPill(title: "Terminer", systemImage: "checkmark", action: onDone)
-            } else if model.step == .importer, model.status(of: .importer) != .granted {
-                // FLU-144: optional; nothing is read again or written without « Importer ».
-                CapButton(title: "Plus tard", height: 32, isEnabled: model.importer.phase != .importing) {
-                    model.importer.cancel()
-                    withAnimation(DS.Motion.panel) { model.advance() }
-                }
-                .keyboardShortcut(.cancelAction)
-                DefaultActionPill(title: "Importer", systemImage: "square.and.arrow.down") { model.importer.run() }
-                    .disabled(!model.importer.canImport)
-                    .opacity(model.importer.canImport ? 1 : 0.45)
-            } else if model.step == .transcription, model.status(of: .transcription) != .granted, !download.isDownloading {
-                // FLU-29: nothing is downloaded without this click. « Plus tard » leaves Apple
-                // in place; Réglages › Transcription offers the download again.
-                CapButton(title: "Plus tard", height: 32) {
-                    withAnimation(DS.Motion.panel) { model.advance() }
-                }
-                .keyboardShortcut(.cancelAction)
-                DefaultActionPill(
-                    title: download.phase == .failed ? "Réessayer" : "Télécharger",
-                    systemImage: download.phase == .failed ? "arrow.clockwise" : "arrow.down"
-                ) { download.start() }
-            } else if model.status(of: model.step) == .granted || model.step == .transcription {
+            } else {
                 DefaultActionPill(title: "Suivant", systemImage: "chevron.right") {
                     withAnimation(DS.Motion.panel) { model.advance() }
-                }
-            } else {
-                // "Plus tard" moves on with the step still off, so it never looks done.
-                CapButton(title: "Plus tard", height: 32) {
-                    withAnimation(DS.Motion.panel) { model.advance() }
-                }
-                .keyboardShortcut(.cancelAction)
-                if let action = page.action {
-                    DefaultActionPill(title: action.title, systemImage: page.symbol) {
-                        action.run()
-                        // The title may have changed (« Ouvrir Réglages Système » next): read it again.
-                        model.refresh()
-                    }
                 }
             }
         }
@@ -546,17 +703,10 @@ private struct OnboardingView: View {
 
     // MARK: Copy
 
-    private struct Fact {
-        var symbol: String
-        var text: String
-    }
-
-    private struct Page {
+    private struct Head {
         var symbol: String
         var title: String
-        var body: String
-        var facts: [Fact]
-        var action: Action?
+        var body = ""
         /// An ⓘ beside the title.
         var info: String?
         var tone: Tone = .accent
@@ -584,7 +734,7 @@ private struct OnboardingView: View {
         }
     }
 
-    /// FLU-37: the two repair pages of the Accessibility step.
+    /// FLU-37: the two repair pages of the permissions step.
     private enum RepairPhase {
         /// « Réparer l'Accessibilité »: the switch shows on, macOS ignores it.
         case wedged
@@ -593,159 +743,47 @@ private struct OnboardingView: View {
     }
 
     private var repairPhase: RepairPhase? {
-        guard model.step == .accessibility else { return nil }
-        switch model.status(of: .accessibility) {
+        guard model.step == .permissions else { return nil }
+        switch model.accessibility {
         case .wedged: return .wedged
         case .missing where model.isRepairing: return .waitingForUser
         default: return nil
         }
     }
 
-    private struct Action {
-        var title: String
-        var run: () -> Void
-    }
-
-    private static let meetingSteps: Set<MeetingReadiness.Step> = [.systemAudio, .download]
-
-    /// "Son des appels : Demandé · Modèles : 651 Mo à télécharger", live while it runs.
-    private static var meetingPreparationLine: String {
-        let preparation = MeetingPreparation.shared
-        return "Son des appels : " + MeetingReadiness.label(preparation.state.systemAudio)
-            + " · Modèles : " + MeetingReadiness.modelsLabel(preparation.state, progress: preparation.downloadProgress)
-            + (preparation.failure.map { "\n" + $0 } ?? "")
-    }
-
-    private var key: String { ShortcutLabel.display(Settings.shared.pushToTalkKey.shortName) }
-
-    /// A shortcut with a key, as an example: the configured one when it has a key (FLU-37).
-    private static var keyedExample: String { PushToTalkKey.keyedExample }
-
-    private var page: Page {
+    private var head: Head {
         switch model.step {
-        case .accessibility where repairPhase == .wedged:
-            Page(
+        case .permissions where repairPhase == .wedged:
+            Head(
                 symbol: "accessibility",
                 title: "Réparer l'Accessibilité",
                 body: "macOS affiche l'interrupteur de Fluence, mais ne l'applique plus.",
-                facts: [],
-                action: nil,
                 info: "Cela arrive souvent après une mise à jour de Fluence : macOS garde l'ancienne autorisation. "
                     + "Réparer ne retire que la ligne de Fluence, puis macOS vous la redemande.",
                 tone: .attention
             )
-        case .accessibility where repairPhase == .waitingForUser:
-            Page(
+        case .permissions where repairPhase == .waitingForUser:
+            Head(
                 symbol: "accessibility",
                 title: "Réactivez Fluence",
                 body: "Dans la liste qui s'ouvre, activez Fluence. Cette fenêtre passe à la suite toute seule.",
-                facts: [],
-                action: nil,
                 tone: .attention
             )
-        case .accessibility:
-            Page(
-                symbol: "accessibility",
-                title: "Autoriser l'Accessibilité",
-                body: "L'Accessibilité permet à Fluence de voir quand vous maintenez \(key) dans n'importe quelle app, "
-                    + "et de taper vos mots là où se trouve le curseur.",
-                facts: [
-                    Fact(symbol: "keyboard", text: "Fluence ne guette que ses propres raccourcis et ignore toutes les autres touches."),
-                    Fact(symbol: "text.insert", text: "Sans elle, seuls les raccourcis avec une touche (\(Self.keyedExample)) marchent, et rien n'est collé : le texte reste dans Transcriptions."),
-                    Fact(symbol: "arrow.right.circle", text: "Activez Fluence dans la liste qui s'ouvre ; cette fenêtre passe à la suite toute seule."),
-                ],
-                // FLU-37: one thing at a time — macOS's prompt first (it puts Fluence in the list
-                // and offers its own way to System Settings), System Settings on the next press.
-                action: Action(title: Permissions.accessibilityRequestTitle) {
-                    Permissions.requestAccessibility()
-                }
-            )
+        case .permissions:
+            Head(symbol: "lock.open", title: "Deux autorisations")
         case .microphone:
-            Page(
-                symbol: "mic.fill",
-                title: "Autoriser le micro",
-                body: "Fluence a besoin du micro pour vous entendre quand vous maintenez \(key). "
-                    + (Settings.shared.anyCloud == nil ? "Votre voix est transformée en texte sur ce Mac, puis l'audio est effacé." : "La correction se fait sur ce Mac."),
-                facts: [
-                    // FLU-134: in Précis the sound does leave this computer.
-                    Settings.shared.anyCloud.map { Fact(symbol: "scope", text: TranscriptionRoute.sentNote($0)) }
-                        ?? Fact(symbol: "lock.fill", text: "Le son ne quitte jamais cet ordinateur."),
-                    Fact(symbol: "hand.raised.fill", text: "Fluence n'écoute que pendant que vous dictez, ou pendant une réunion que vous avez acceptée."),
-                    Fact(symbol: "gearshape.fill", text: "Vous pouvez retirer l'accès à tout moment dans Réglages Système."),
-                ],
-                action: Permissions.microphoneUndecided
-                    ? Action(title: "Autoriser le micro") { Task { _ = await Permissions.requestMicrophone() } }
-                    : Action(title: "Ouvrir Réglages Système") { Permissions.openMicrophoneSettings() }
-            )
-        case .systemAudio:
-            Page(
-                symbol: "person.2.wave.2",
-                title: "Notes de réunion",
-                body: "Quand un appel commence, Fluence peut proposer de prendre des notes. Rien n'est enregistré sans votre clic. La dictée n'en a pas besoin.",
-                facts: [
-                    Fact(symbol: "speaker.wave.2.fill", text: "Les autres participants sont enregistrés à partir du son de votre Mac."),
-                    Fact(symbol: "doc.on.clipboard", text: "La carte de l'appel copie un avis à coller dans le chat, pour prévenir les participants."),
-                    Fact(symbol: "gearshape.fill", text: "Si vous avez refusé l'accès au son, c'est dans Réglages Système qu'on le change."),
-                ],
-                // FLU-45: the call's sound and the models, now rather than during a first call.
-                action: MeetingPreparation.shared.pendingSteps(only: Self.meetingSteps).isEmpty
-                    ? Action(title: "Ouvrir Réglages Système") { Permissions.openSystemAudioSettings() }
-                    : Action(title: "Préparer les réunions") {
-                        Task { await MeetingPreparation.shared.prepare(only: Self.meetingSteps) }
-                    }
-            )
-        case .transcription:
-            Page(
-                symbol: "waveform",
-                title: "Télécharger Parakeet",
-                body: "Le moteur le plus précis en français, sur ce Mac.",
-                facts: [],
-                action: nil
-            )
+            Head(symbol: "mic.fill", title: "Choisissez le micro", body: "Parlez : la barre doit bouger.")
+        case .shortcuts:
+            Head(symbol: "keyboard", title: "Vos raccourcis", body: "Maintenez-les pour les tester.")
         case .tryIt:
-            Page(
+            Head(
                 symbol: tryPhase == .success ? "checkmark" : "waveform",
                 title: tryPhase == .success ? "Fluence est prêt" : "Essayez la dictée",
                 body: tryLede,
-                facts: [],
-                action: nil,
                 tone: tryPhase == .success ? .success : .accent
             )
-        case .calendar:
-            Page(
-                symbol: "calendar",
-                title: "Nommer vos réunions",
-                body: "Avec votre calendrier, les notes de réunion reprennent le titre de l'événement et le nom des invités, "
-                    + "et Fluence montre vos prochains appels. La dictée n'en a pas besoin.",
-                facts: [
-                    Fact(symbol: "lock.fill", text: "Le calendrier est lu sur ce Mac, et rien n'en est envoyé ailleurs."),
-                    Fact(symbol: "person.2.fill", text: "Utilisé seulement pour les réunions : titres, invités, appels à venir."),
-                ],
-                action: Permissions.calendarUndecided
-                    ? Action(title: "Autoriser le calendrier") { Task { _ = await Permissions.requestCalendar() } }
-                    : Action(title: "Ouvrir Réglages Système") { Permissions.openCalendarSettings() }
-            )
-        case .importer:
-            Page(
-                symbol: model.importer.phase == .done ? "checkmark" : ImportCopy.symbol,
-                title: model.importer.phase == .done ? "Import terminé" : ImportCopy.title,
-                body: "",
-                facts: [],
-                action: nil,
-                info: ImportCopy.info(Settings.shared.historyRetention),
-                tone: model.importer.phase == .done ? .success : .accent
-            )
-        case .ready:
-            Page(
-                symbol: Self.requiredGranted(model) ? "checkmark" : "exclamationmark",
-                title: Self.requiredGranted(model) ? "Fluence est prêt" : "Presque prêt",
-                body: Self.requiredGranted(model)
-                    ? "Maintenez \(key) n'importe où et parlez. Ces raccourcis marchent dans toutes les apps :"
-                    : "La dictée a besoin de l'Accessibilité et du micro. Revenez en arrière pour les activer, "
-                        + "ou plus tard depuis la barre des menus.",
-                facts: [],
-                action: nil
-            )
+        case .meetings:
+            Head(symbol: "person.2.wave.2", title: "Réunions")
         }
     }
 
@@ -757,79 +795,35 @@ private struct OnboardingView: View {
         case .waiting, .dictating, .nothingHeard: ""
         }
     }
-
-    private static func requiredGranted(_ model: OnboardingModel) -> Bool {
-        model.status(of: .accessibility) == .granted && model.status(of: .microphone) == .granted
-    }
 }
 
-/// FLU-29 (mock-up 03): Parakeet Ultra and its size before, its progress during, « Installé »
-/// after. The download is `ParakeetDownload`'s, shared with Réglages › Transcription.
-private struct ParakeetModelCard: View {
-    let download: ParakeetDownload
+/// A row in a well card (s3 mock-ups): symbol, title, an optional ⓘ, then its controls. Ringed
+/// in the accent while it waits for the user.
+private struct WellRow<Trailing: View>: View {
+    let symbol: String
+    let title: String
+    var info: String?
+    var isHighlighted = false
+    @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(download.phase == .failed ? DS.Color.meterAmber : DS.Color.accent)
-                    .frame(width: 20)
-                Text("Parakeet Ultra").font(DS.Font.bodyEmphasis).foregroundStyle(DS.Color.ink)
-                Spacer(minLength: 8)
-                if let fraction = download.fraction {
-                    Text(DownloadProgressText.amount(fraction: fraction, totalBytes: ParakeetDownload.totalBytes))
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(DS.Color.inkSecondary)
-                } else if download.isReady {
-                    GrantBadge(text: "Installé", isOK: true)
-                } else if download.phase == .failed {
-                    Text("Échec du téléchargement").font(DS.Font.caption).foregroundStyle(DS.Color.inkSecondary)
-                } else {
-                    MetaChip(text: "Environ " + FrenchFormat.bytes(ParakeetDownload.totalBytes), systemImage: "arrow.down")
-                }
-            }
-            if let fraction = download.fraction {
-                HStack(spacing: 10) {
-                    DownloadBar(fraction: fraction, height: 6)
-                    Text(FrenchFormat.percent(fraction))
-                        .font(DS.Font.counter)
-                        .foregroundStyle(DS.Color.accent)
-                        .frame(width: 44, alignment: .trailing)
-                }
-                .padding(.leading, 30)
-            }
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(DS.Color.accent)
+                .frame(width: 20)
+            Text(title).font(DS.Font.bodyEmphasis).foregroundStyle(DS.Color.ink).lineLimit(1)
+            if let info { InfoButton(text: info, subject: title) }
+            Spacer(minLength: 8)
+            trailing
         }
         .padding(.horizontal, DS.Space.roomy)
-        .padding(.vertical, 14)
-        .background(DS.Color.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private var symbol: String {
-        if download.isDownloading { return "arrow.down.circle" }
-        if download.isReady { return "checkmark.circle" }
-        return download.phase == .failed ? "exclamationmark.triangle.fill" : "cpu"
-    }
-}
-
-/// FLU-34: the one switch for call detection, on the meetings step — the same setting as
-/// Réglages › Réunions › Détecter les réunions.
-private struct DetectionSwitch: View {
-    @Bindable private var settings = NotetakerSettings.shared
-
-    var body: some View {
-        HStack(spacing: DS.Space.base) {
-            Text("Proposer de prendre des notes quand un appel commence")
-                .font(DS.Font.bodyEmphasis)
-                .foregroundStyle(DS.Color.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: DS.Space.base)
-            RowToggle(isOn: $settings.detectMeetings, label: "Proposer de prendre des notes quand un appel commence")
-        }
-        .padding(.horizontal, DS.Space.roomy)
-        .padding(.vertical, DS.Space.base)
-        .background(DS.Color.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(minHeight: 50)
+        .background(isHighlighted ? DS.Color.selection : DS.Color.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isHighlighted ? DS.Color.accent.opacity(0.6) : .clear, lineWidth: 1.5)
+        )
     }
 }
 

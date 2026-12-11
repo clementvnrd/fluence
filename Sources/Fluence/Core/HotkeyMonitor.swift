@@ -313,8 +313,7 @@ enum LastTranscriptAction: Sendable {
     case copy
 }
 
-/// Watches the push-to-talk and Command Mode shortcuts, ⌥L, and the few chords Fluence
-/// answers to.
+/// Watches the push-to-talk and Command Mode shortcuts, and the few chords Fluence answers to.
 ///
 /// Two mechanisms, as in Clement's build:
 /// - **Carbon** (`RegisterEventHotKey`) for a shortcut with a key (⌥ Espace): works without
@@ -357,8 +356,6 @@ final class HotkeyMonitor {
 
     /// What each gesture asks the controller to do.
     var onGesture: ((PushToTalkGesture.Action) -> Void)?
-    /// ⌥L: Français ⇄ English.
-    var onLanguageToggle: (() -> Void)?
     /// The system disabled the tap. Events were missed while it was off — possibly the
     /// key-up of the hold in progress.
     var onTapDisabled: (() -> Void)?
@@ -378,7 +375,6 @@ final class HotkeyMonitor {
     private enum CarbonID {
         static let pushToTalk: UInt32 = 1
         static let command: UInt32 = 2
-        static let languageToggle: UInt32 = 3
     }
 
     /// - Returns: `true` if Carbon or the event tap is listening.
@@ -405,8 +401,6 @@ final class HotkeyMonitor {
                 modifierFlags: commandKey.modifierFlags
             )
         }
-        // Quick language switch: Option + L.
-        carbon.register(id: CarbonID.languageToggle, keyCode: UInt32(kVK_ANSI_L), modifierFlags: .maskAlternate)
 
         installTap()
 
@@ -455,8 +449,6 @@ final class HotkeyMonitor {
             shortcut(isDown: isDown, command: false)
         case CarbonID.command:
             shortcut(isDown: isDown, command: true)
-        case CarbonID.languageToggle:
-            if isDown { onLanguageToggle?() }
         default:
             break
         }

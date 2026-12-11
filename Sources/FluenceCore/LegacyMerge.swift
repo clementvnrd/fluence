@@ -152,19 +152,4 @@ public enum LegacyMerge {
         }
         return merged
     }
-
-    // MARK: - Settings
-
-    /// Clement's build stored the dictation language as "fr-FR", "en-US", "auto" or
-    /// "system". "system" becomes Auto, which follows the Mac's language for Apple's engine.
-    public static func dictationLanguage(fromLegacy raw: String?) -> DictationLanguage? {
-        guard let raw, !raw.isEmpty else { return nil }
-        switch raw {
-        case "auto", "system": return .auto
-        default:
-            if let direct = DictationLanguage(rawValue: raw) { return direct }
-            let code = raw.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init)?.lowercased()
-            return code.flatMap(DictationLanguage.init(rawValue:))
-        }
-    }
 }

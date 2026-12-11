@@ -69,7 +69,7 @@ public enum CloudRequest {
 
     /// One dictation's audio for ElevenLabs' batch endpoint.
     /// - Parameters:
-    ///   - language: ISO 639-1 (`DictationLanguage.code`); nil lets the provider detect it.
+    ///   - language: ISO 639-1; nil lets the provider detect it.
     ///   - terms: the dictionary's spellings, the user's own first (`biasPhrases`).
     public static func transcription(
         key: String,

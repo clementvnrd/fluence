@@ -8,9 +8,9 @@ import Speech
 /// the Mac. The app carries no model: macOS downloads and manages the assets of each locale, so
 /// the first dictation in a new language can wait a moment for them.
 actor AppleSpeechEngine: TranscriptionEngine {
-    /// The locale asked for. Nil until first needed: then it comes from the language setting
-    /// (FLU-5), read on the main actor where the setting lives.
-    private var locale: Locale?
+    /// The Mac's own locale (FLU-158: there is no language setting; Apple only stands in until
+    /// Parakeet is on disk).
+    private let locale = Locale.current
 
     private var transcriber: SpeechTranscriber?
     private var analyzer: SpeechAnalyzer?
@@ -21,39 +21,21 @@ actor AppleSpeechEngine: TranscriptionEngine {
     /// here: its final version arrives later and is appended instead.
     private var committed = ""
 
-    /// - Parameter locale: a fixed locale; nil (the default) follows Settings ▸ Language,
-    ///   whose Auto is the system locale — what this engine always used before.
-    init(locale: Locale? = nil) {
-        self.locale = locale
-    }
-
-    // MARK: FLU-5 text
-    private func requestedLocale() async -> Locale {
-        if let locale { return locale }
-        let identifier = await MainActor.run {
-            Settings.shared.dictationLanguage.appleLocaleIdentifier(current: .current)
-        }
-        let resolved = Locale(identifier: identifier)
-        locale = resolved
-        return resolved
-    }
-
     func preferredInputFormat() async -> AVAudioFormat? {
-        let module = if let transcriber { transcriber } else { Self.makeTranscriber(locale: await requestedLocale()) }
+        let module = if let transcriber { transcriber } else { Self.makeTranscriber(locale: locale) }
         return await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module])
     }
 
     func start() async throws -> AsyncThrowingStream<TranscriptionChunk, Error> {
-        let locale = await requestedLocale()
         guard SpeechTranscriber.isAvailable else {
             throw TranscriptionError.localeUnsupported(locale)
         }
 
         let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale)
         if supported == nil {
-            // Said once in the log rather than silently: the user picked a language this
-            // Mac's transcriber doesn't have, and gets English instead.
-            Log.speech.info("SpeechTranscriber has no locale for \(locale.identifier, privacy: .public) — using en-US")
+            // Said once in the log rather than silently: this Mac's language has no
+            // transcriber, and gets English instead.
+            Log.speech.info("SpeechTranscriber has no locale for \(self.locale.identifier, privacy: .public) — using en-US")
         }
         let resolvedLocale = supported ?? Locale(identifier: "en-US")
 
