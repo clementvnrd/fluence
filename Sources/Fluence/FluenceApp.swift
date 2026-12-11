@@ -52,8 +52,8 @@ struct FluenceApp: App {
         }
         .windowStyle(.hiddenTitleBar)
 
-        // Where Fluence lives with its window closed (FLU-59): dictation, meetings, micro,
-        // language and « Ouvrir Fluence » (FLU-158).
+        // Where Fluence lives with its window closed (FLU-59): dictation, meetings, micro
+        // and « Ouvrir Fluence » (FLU-158).
         MenuBarExtra {
             MenuContent(controller: delegate.controller)
         } label: {
@@ -429,24 +429,6 @@ private struct MenuContent: View {
 
         // FLU-158: the microphone, to switch it in one click.
         MenuBarMicrophoneMenu()
-
-        Picker(selection: Binding(
-            get: { settings.dictationLanguage },
-            set: { language in
-                settings.dictationLanguage = language
-                settings.prewarmCurrentEngine()
-            }
-        )) {
-            Text("Auto").tag(DictationLanguage.auto)
-            Text("Français").tag(DictationLanguage.french)
-            Text("English").tag(DictationLanguage.english)
-            if ![.french, .english, .auto].contains(settings.dictationLanguage) {
-                Text(settings.dictationLanguage.displayName).tag(settings.dictationLanguage)
-            }
-        } label: {
-            Label("Langue : \(settings.dictationLanguage.displayName)", systemImage: "globe")
-        }
-        .pickerStyle(.menu)
 
         Divider()
 

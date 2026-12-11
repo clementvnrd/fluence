@@ -7,7 +7,7 @@ import FluenceDictionary
 /// 1. **Snippets.** A dictation that *is* a trigger becomes its expansion, untouched. A
 ///    trigger inside a dictation is swapped for a placeholder (⟦1⟧) so nothing below can
 ///    change the expansion.
-/// 2. **Language.** The chosen language, or in Auto the one detected in this transcript.
+/// 2. **Language.** The one detected in this transcript (FLU-158: there is no language setting).
 /// 3. **Cleanup** at the chosen level: none, or the rules (Léger).
 /// 4. **Dictionary**, always — it is the guaranteed half of the dictionary and must not be
 ///    something a level can switch off.
@@ -24,11 +24,8 @@ enum DictationPipeline {
     /// - Parameters:
     ///   - bundleID: the app the text is going into, for Clement's developer formatting.
     ///   - formatter: a formatter injected by tests, used instead of the level's own.
-    ///   - selected: the language the engine was started in; a switch during the dictation
-    ///     (pill, ⌥L) is for the next one (audit 3 A4-6).
     static func process(
         _ raw: String,
-        language selected: DictationLanguage,
         bundleID: String? = nil,
         formatter: (any TextFormatter)? = nil
     ) async -> Output {
@@ -43,7 +40,7 @@ enum DictationPipeline {
         let (shielded, expansions) = SnippetMatcher.protect(raw, snippets: snippets)
         let language = DictationLanguage.detect(
             shielded,
-            selected: selected,
+            selected: .auto,
             fallback: DictationLanguage(locale: Locale.current) ?? .english
         )
 

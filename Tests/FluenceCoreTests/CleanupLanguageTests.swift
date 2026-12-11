@@ -44,12 +44,8 @@ struct LanguageTests {
         #expect(DictationLanguage.detect("OK", selected: .auto, fallback: .auto) == .english)
     }
 
-    @Test func appleLocalePrefersTheUsersRegion() {
-        let belgian = Locale(identifier: "fr_BE")
-        #expect(DictationLanguage.french.appleLocaleIdentifier(current: belgian) == "fr_BE")
-        #expect(DictationLanguage.english.appleLocaleIdentifier(current: belgian) == "en-US")
-        #expect(DictationLanguage.auto.appleLocaleIdentifier(current: belgian) == "fr_BE")
-        #expect(DictationLanguage(locale: belgian) == .french)
+    @Test func aLocaleGivesItsLanguage() {
+        #expect(DictationLanguage(locale: Locale(identifier: "fr_BE")) == .french)
     }
 
     @Test func everyParakeetLanguageIsListed() {

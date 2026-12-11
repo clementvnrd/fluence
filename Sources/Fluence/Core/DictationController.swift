@@ -108,7 +108,7 @@ final class DictationController {
     /// How long a load may take before the HUD mentions it: a warm reload (0.1–0.4 s) never shows.
     private static let preparingNoticeDelay: Duration = .seconds(1)
     /// The engine the dictation in progress runs on, for the capsule (« Préparation de
-    /// Parakeet… », the language pill only for engines that use it).
+    /// Parakeet… »).
     private(set) var sessionEngine: SpeechEngineChoice?
     /// FLU-129: the cloud the dictation's text is expected from (cloud on), for the capsule.
     private(set) var sessionCloud: CloudProvider?
@@ -189,10 +189,6 @@ final class DictationController {
     func activate() -> Bool {
         hotkey.key = Settings.shared.pushToTalkKey
         hotkey.commandKey = Settings.shared.commandModeEnabled ? Settings.shared.commandModeKey : nil
-        hotkey.onLanguageToggle = {
-            Settings.shared.toggleLanguage()
-            if Settings.shared.soundEnabled { NSSound(named: "Tink")?.play() }
-        }
         // MARK: FLU-5 input
         hotkey.onGesture = { [weak self] action in self?.handleGesture(action) }
         hotkey.onEscape = { [weak self] in self?.cancelFromEscape() ?? false }
@@ -339,8 +335,7 @@ final class DictationController {
             source: source,
             isComparing: isComparing,
             engineName: isComparing ? "Comparaison…" : kind.displayName,
-            engineKind: kind,
-            language: Settings.shared.dictationLanguage
+            engineKind: kind
         )
         self.session = session
         MediaPause.shared.dictationBegan()
@@ -758,12 +753,11 @@ final class DictationController {
             return
         }
 
-        // MARK: FLU-5 text — snippets, cleanup level, language, then the dictionary.
+        // MARK: FLU-5 text — snippets, cleanup level (language detected), then the dictionary.
         // The dictionary still runs last and regardless of the level: biasing only raises
         // the odds of the right word; that pass guarantees it.
         let processed = await DictationPipeline.process(
             raw,
-            language: session.language,
             bundleID: session.target?.bundleID == Bundle.main.bundleIdentifier
                 ? lastExternalApp?.bundleIdentifier
                 : session.target?.bundleID,
@@ -1296,7 +1290,7 @@ final class DictationController {
             parakeetReady: ParakeetDownload.shared.isReady
         )
         let kind = SpeechEngineChoice(engine)
-        let session = DictationSession(source: .retry, isComparing: false, engineName: kind.displayName, engineKind: kind, language: Settings.shared.dictationLanguage, started: kept.started)
+        let session = DictationSession(source: .retry, isComparing: false, engineName: kind.displayName, engineKind: kind, started: kept.started)
         session.releasedAt = kept.releasedAt
         session.target = kept.target
         session.targetApp = kept.targetApp
@@ -1546,8 +1540,6 @@ private final class DictationSession {
     let engineName: String
     /// The engine this dictation runs on (FLU-29: the one a failure names).
     let engineKind: SpeechEngineChoice
-    /// The language the engine listens in, for the cleanup too (audit 3 A4-6).
-    let language: DictationLanguage
     let started: Date
     var releasedAt: Date?
     var isReleased: Bool { releasedAt != nil }
@@ -1600,8 +1592,7 @@ private final class DictationSession {
     /// FLU-29: the one app the text may be typed into (`InsertTargetPolicy`).
     var targetApp: InsertTargetPolicy.App?
 
-    init(source: Source, isComparing: Bool, engineName: String, engineKind: SpeechEngineChoice, language: DictationLanguage, started: Date = Date()) {
-        self.language = language
+    init(source: Source, isComparing: Bool, engineName: String, engineKind: SpeechEngineChoice, started: Date = Date()) {
         self.source = source
         self.isComparing = isComparing
         self.engineName = engineName

@@ -142,20 +142,3 @@ struct LegacySnippetImportTests {
         #expect(decoded.first?.isEnabled == true)
     }
 }
-
-struct LegacySettingsTests {
-    @Test func mapsClementsLanguageValues() {
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: "fr-FR") == .french)
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: "en-US") == .english)
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: "auto") == .auto)
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: "system") == .auto)
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: "de_DE") == .german)
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: "fr") == .french)
-    }
-
-    @Test func unknownOrMissingValuesAreNil() {
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: nil) == nil)
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: "") == nil)
-        #expect(LegacyMerge.dictationLanguage(fromLegacy: "klingon") == nil)
-    }
-}

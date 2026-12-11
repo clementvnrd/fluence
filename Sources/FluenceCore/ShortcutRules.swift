@@ -61,7 +61,7 @@ public enum ShortcutRules {
     public enum Refusal: Equatable, Sendable {
         /// ⌘C, ⌘V, ⌘Q, ⌘W, ⌘Tab, ⌘ Espace…: holding it to dictate would take it from every app.
         case macOS
-        /// ⌥L (language), ⌃⌘V / ⌃⌘C (the last transcript): Fluence already answers to it.
+        /// ⌃⌘V / ⌃⌘C (the last transcript): Fluence already answers to it.
         case fluence
         /// The other shortcut already starts on it (or on part of it).
         case takenByDictation
@@ -129,9 +129,8 @@ public enum ShortcutRules {
         Combo(modifiers: [.command, .option], key: "D"),
     ]
 
-    /// ⌥L switches the language; ⌃⌘V / ⌃⌘C paste and copy the last transcript.
+    /// ⌃⌘V / ⌃⌘C paste and copy the last transcript.
     private static let fluenceCombos: [Combo] = [
-        Combo(modifiers: [.option], key: "L"),
         Combo(modifiers: [.control, .command], key: "V"),
         Combo(modifiers: [.control, .command], key: "C"),
     ]

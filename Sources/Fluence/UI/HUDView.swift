@@ -43,7 +43,7 @@ struct HUDView: View {
     }
 
     enum Content: Equatable {
-        case listen(text: String, preparation: Preparation?, showsLanguage: Bool)
+        case listen(text: String, preparation: Preparation?)
         case handsFree(text: String)
         case command(text: String)
         case transcribing(text: String, command: Bool, preparation: Preparation?)
@@ -59,12 +59,7 @@ struct HUDView: View {
         case .starting, .listening:
             if controller.isCommandMode { return .command(text: controller.transcript) }
             if controller.isHandsFree { return .handsFree(text: controller.transcript) }
-            return .listen(
-                text: controller.transcript,
-                preparation: preparation(includingDownload: true),
-                // Parakeet takes the language from the audio; the cloud is told it (A2-5).
-                showsLanguage: controller.sessionCloud != nil || (controller.sessionEngine ?? settings.activeEngine) != .parakeet
-            )
+            return .listen(text: controller.transcript, preparation: preparation(includingDownload: true))
         case .finishing:
             return .transcribing(text: controller.transcript, command: controller.isCommandMode, preparation: preparation(includingDownload: false))
         case .message(let message, _):
@@ -181,7 +176,7 @@ struct HUDView: View {
     @ViewBuilder
     private func lead(_ content: Content) -> some View {
         switch content {
-        case .listen(_, let preparation?, _), .transcribing(_, _, let preparation?):
+        case .listen(_, let preparation?), .transcribing(_, _, let preparation?):
             switch preparation {
             case .download(let fraction): DownloadPie(fraction: fraction)
             case .loading: SpinningArc(isAnimated: preview == nil)
@@ -213,7 +208,7 @@ struct HUDView: View {
 
     private func title(_ content: Content) -> String {
         switch content {
-        case .listen(let text, _, _): text.isEmpty ? "Parlez maintenant…" : text
+        case .listen(let text, _): text.isEmpty ? "Parlez maintenant…" : text
         case .handsFree(let text): text.isEmpty ? "Mains libres · \(elapsedText)" : text
         case .command(let text): text.isEmpty ? "Réécrire la sélection…" : text
         case .transcribing(let text, let command, _):
@@ -234,7 +229,7 @@ struct HUDView: View {
 
     private func caption(_ content: Content) -> String? {
         switch content {
-        case .listen(_, let preparation?, _), .transcribing(_, _, let preparation?):
+        case .listen(_, let preparation?), .transcribing(_, _, let preparation?):
             switch preparation {
             case .download(let fraction): "Préparation du modèle… " + FrenchFormat.percent(fraction)
             case .loading(let engine): "Préparation de \(engine)…"
@@ -265,24 +260,7 @@ struct HUDView: View {
     @ViewBuilder
     private func trail(_ content: Content) -> some View {
         switch content {
-        case .listen(_, _, let showsLanguage):
-            if showsLanguage {
-                Button { settings.toggleLanguage() } label: {
-                    Text(settings.dictationLanguage.shortDisplay)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(DS.Color.accent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(DS.Color.selection, in: Capsule())
-                        .overlay(Capsule().strokeBorder(DS.Color.selectionEdge, lineWidth: 0.5))
-                }
-                .buttonStyle(.plain)
-                .help("Langue de la prochaine dictée (⌥L)")
-                .accessibilityLabel("Langue de dictée")
-                .accessibilityValue(settings.dictationLanguage.displayName)
-            }
-            finishButton
-        case .handsFree:
+        case .listen, .handsFree:
             finishButton
         case .command:
             KeyCap(text: ShortcutLabel.display(settings.commandModeKey.shortName))
@@ -425,15 +403,15 @@ struct HUDPreview {
         let text = env["FLUENCE_PREVIEW_HUD_TEXT"] ?? ""
         let engine = ComparedEngine(rawValue: env["FLUENCE_PREVIEW_HUD_ENGINE"] ?? "") ?? .parakeet
         switch kind {
-        case "listen": return HUDPreview(content: .listen(text: text, preparation: nil, showsLanguage: true))
+        case "listen": return HUDPreview(content: .listen(text: text, preparation: nil))
         case "handsFree": return HUDPreview(content: .handsFree(text: text))
         case "command": return HUDPreview(content: .command(text: text))
         case "transcribing": return HUDPreview(content: .transcribing(text: text, command: false, preparation: nil))
         case "preparingModel":
             let progress = env["FLUENCE_PREVIEW_HUD_PROGRESS"].flatMap(Double.init) ?? 0.42
-            return HUDPreview(content: .listen(text: text, preparation: .download(progress), showsLanguage: true))
+            return HUDPreview(content: .listen(text: text, preparation: .download(progress)))
         case "preparingEngine":
-            return HUDPreview(content: .listen(text: text, preparation: .loading(SpeechEngineChoice(engine).shortName), showsLanguage: engine != .parakeet))
+            return HUDPreview(content: .listen(text: text, preparation: .loading(SpeechEngineChoice(engine).shortName)))
         case "cancelled": return HUDPreview(content: .message(.cancelled))
         #if !FLUENCE_WITHOUT_WISPR
         case "compared": return HUDPreview(content: .message(.compared))

@@ -52,7 +52,7 @@ Au départ, Fluence utilise la reconnaissance vocale d'Apple, qui écoute dans l
 
 Apple continue d'écrire vos dictées pendant le téléchargement.
 
-Pour changer de raccourci, de langue ou de micro : **Réglages**, dans la fenêtre Fluence ou depuis l'icône de la barre des menus.
+Pour changer de raccourci ou de micro : **Réglages**, dans la fenêtre Fluence ou depuis l'icône de la barre des menus.
 
 ## Mises à jour
 

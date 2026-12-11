@@ -214,13 +214,6 @@ struct DictationSettingsSection: View {
                     }
                 ))
             }
-            RowDivider()
-            SettingsRow(systemImage: "arrow.triangle.swap", title: "Bascule rapide de langue", subtitle: "Français ⇄ English") {
-                HStack(spacing: 6) {
-                    KeyCap(text: "⌥L")
-                    CapButton(title: settings.dictationLanguage.displayName, height: 24) { settings.toggleLanguage() }
-                }
-            }
         }
 
         SectionCard {
@@ -381,7 +374,7 @@ struct ShortcutRecorder: View {
     }
 
     private func apply(_ combo: PushToTalkKey) {
-        // FLU-37: ⌘C, ⌘Q, ⌥L or the other shortcut's combination are refused, and said so.
+        // FLU-37: ⌘C, ⌘Q, ⌃⌘V or the other shortcut's combination are refused, and said so.
         if combo != key, let why = ShortcutChoice.refusal(combo, isCommand: isCommand) {
             Log.hotkey.info("shortcut refused: \(String(describing: why), privacy: .public)")
             refuse(ShortcutChoice.message(why, for: combo))
@@ -434,7 +427,6 @@ struct ShortcutLegend: View {
         if settings.commandModeEnabled {
             rows.append((ShortcutLabel.display(settings.commandModeKey.shortName), "Mode Commande : dites comment modifier la sélection"))
         }
-        rows.append(("⌥L", "Basculer la langue de dictée"))
         if settings.lastTranscriptShortcuts {
             rows.append(("⌃⌘V", "Coller la dernière transcription"))
             rows.append(("⌃⌘C", "Copier la dernière transcription"))
@@ -465,32 +457,10 @@ struct TranscriptionSettingsSection: View {
     @State private var showsAdvanced = false
     @Environment(\.openWindow) private var openWindow
 
-    private static let quickLanguages: [DictationLanguage] = [.french, .english, .auto]
-
     var body: some View {
         TranscriptionModeCards()
 
         SectionCard {
-            SettingsRow(systemImage: "globe", title: "Langue de dictée", info: languageNote) {
-                HStack(spacing: DS.Space.snug) {
-                    PillTabs(
-                        options: Self.quickLanguages,
-                        title: { $0 == .auto ? "Auto" : $0.displayName },
-                        selection: Self.quickLanguages.contains(settings.dictationLanguage) ? settings.dictationLanguage : nil,
-                        small: true
-                    ) { setLanguage($0) }
-                    let isOther = !Self.quickLanguages.contains(settings.dictationLanguage)
-                    MenuChip(title: isOther ? settings.dictationLanguage.displayName : "Autre…") {
-                        ForEach(DictationLanguage.spoken.filter { !Self.quickLanguages.contains($0) }, id: \.self) { language in
-                            Button(language.displayName) { setLanguage(language) }
-                        }
-                    }
-                }
-            }
-            if let languageCaveat {
-                RowNote(text: languageCaveat, color: DS.Color.amberText)
-            }
-            RowDivider()
             // FLU-128: moved here from Texte, next to where the text is corrected.
             SettingsRow(systemImage: "sparkles", title: "Niveau de nettoyage", subtitle: cleanupState, info: cleanupInfo) {
                 PillTabs(options: CleanupLevel.allCases, title: \.title, selection: settings.cleanupLevel, small: true) {
@@ -551,11 +521,6 @@ struct TranscriptionSettingsSection: View {
                 modelsCard
             }
         }
-    }
-
-    private func setLanguage(_ language: DictationLanguage) {
-        settings.dictationLanguage = language
-        settings.prewarmCurrentEngine()
     }
 
     /// « Moteur : Parakeet · 632 Mo sur ce Mac »; « Secours » when the cloud is on top of it.
@@ -624,24 +589,6 @@ struct TranscriptionSettingsSection: View {
             Button("Annuler", role: .cancel) {}
         } message: { model in
             Text("\(FrenchFormat.bytes(model.bytes)) libérés une fois la Corbeille vidée.")
-        }
-    }
-
-    private var languageNote: String {
-        switch settings.dictationLanguage {
-        case .auto:
-            "Parakeet détecte la langue lui-même. Le nettoyage reconnaît la langue de chaque dictée."
-        default:
-            "Les moteurs et le nettoyage attendent : \(settings.dictationLanguage.displayName)."
-        }
-    }
-
-    /// Shown under the row, because it changes what the user gets: cleanup only knows the
-    /// fillers and dictated punctuation of English and French.
-    private var languageCaveat: String? {
-        switch settings.dictationLanguage {
-        case .auto, .english, .french: nil
-        default: "Hors anglais et français, le nettoyage corrige seulement les espaces et les majuscules."
         }
     }
 }

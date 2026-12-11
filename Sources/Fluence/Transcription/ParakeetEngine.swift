@@ -16,10 +16,6 @@ actor ParakeetEngine: TranscriptionEngine {
     private var samples: [Float] = []
     private var continuation: AsyncThrowingStream<TranscriptionChunk, Error>.Continuation?
 
-    // MARK: FLU-5 text
-    /// The chosen language as a script hint for v3's decoder; nil in Auto (v3 detects).
-    private var languageHint: Language?
-
     /// Out of the box it produces 16 kHz mono Float32, the format Parakeet was trained on.
     private let converter = AudioConverter()
 
@@ -51,10 +47,6 @@ actor ParakeetEngine: TranscriptionEngine {
             await releaseModels()
             throw error
         }
-
-        // MARK: FLU-5 text — read once per dictation, on the main actor where they live.
-        let language = await MainActor.run { Settings.shared.dictationLanguage }
-        languageHint = language.code.flatMap(Language.init(rawValue:))
 
         return stream
     }
@@ -99,7 +91,7 @@ actor ParakeetEngine: TranscriptionEngine {
             let manager = try await ParakeetModels.shared.manager()
             var decoderState = try TdtDecoderState()
             let transcribeStart = Date()
-            let result = try await manager.transcribe(samples, decoderState: &decoderState, language: languageHint)
+            let result = try await manager.transcribe(samples, decoderState: &decoderState)
             let text = result.text
             let elapsed = Date().timeIntervalSince(transcribeStart)
             let audioSeconds = Double(samples.count) / 16_000

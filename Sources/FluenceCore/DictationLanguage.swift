@@ -1,11 +1,10 @@
 import Foundation
 import NaturalLanguage
 
-/// The language a dictation is spoken in.
+/// The language a dictation is spoken in, detected per dictation (FLU-158: there is no
+/// language setting; Parakeet and the cloud detect it themselves).
 ///
-/// The list is Parakeet v3's: the 25 European languages it transcribes. Apple's transcriber
-/// supports most of them too; one it doesn't falls back to its nearest supported locale.
-/// Cleanup has rules for English and French; every other language gets the language-neutral
+/// The list is Parakeet v3's: the 25 European languages it transcribes. Cleanup has rules for English and French; every other language gets the language-neutral
 /// rules (spacing, capitals, final full stop) and a model prompt told to keep the language.
 public enum DictationLanguage: String, CaseIterable, Sendable, Codable {
     case auto
@@ -38,74 +37,12 @@ public enum DictationLanguage: String, CaseIterable, Sendable, Codable {
     /// Every concrete language, without `.auto`.
     public static var spoken: [DictationLanguage] { allCases.filter { $0 != .auto } }
 
-    /// The language's own name: a French speaker looks for "Français", not "French".
-    public var displayName: String {
-        switch self {
-        case .auto: "Auto"
-        case .english: "English"
-        case .french: "Français"
-        case .german: "Deutsch"
-        case .spanish: "Español"
-        case .italian: "Italiano"
-        case .portuguese: "Português"
-        case .dutch: "Nederlands"
-        case .polish: "Polski"
-        case .swedish: "Svenska"
-        case .danish: "Dansk"
-        case .finnish: "Suomi"
-        case .czech: "Čeština"
-        case .slovak: "Slovenčina"
-        case .slovenian: "Slovenščina"
-        case .croatian: "Hrvatski"
-        case .hungarian: "Magyar"
-        case .romanian: "Română"
-        case .bulgarian: "Български"
-        case .greek: "Ελληνικά"
-        case .estonian: "Eesti"
-        case .latvian: "Latviešu"
-        case .lithuanian: "Lietuvių"
-        case .maltese: "Malti"
-        case .russian: "Русский"
-        case .ukrainian: "Українська"
-        }
-    }
-
-    /// The English name, for the model's instructions (which are written in English for
-    /// every language but French).
-    public var englishName: String {
-        switch self {
-        case .auto: "the speaker's language"
-        default: Locale(identifier: "en").localizedString(forLanguageCode: rawValue) ?? rawValue
-        }
-    }
-
-    /// The BCP-47 language code, nil for `.auto`.
-    public var code: String? { self == .auto ? nil : rawValue }
-
-    /// The locale to ask Apple's transcriber for.
-    ///
-    /// The user's own region wins when it speaks this language (a Belgian user choosing
-    /// French gets fr-BE, a British user English gets en-GB); otherwise the language's main
-    /// region. `.auto` is the system locale, which is what the app always used before.
-    public func appleLocaleIdentifier(current: Locale) -> String {
-        guard let code else { return current.identifier }
-        if current.language.languageCode?.identifier == code { return current.identifier }
-        return Self.defaultRegions[code].map { "\(code)-\($0)" } ?? code
-    }
-
     /// The language a locale speaks, if it is one of ours.
     public init?(locale: Locale) {
         guard let code = locale.language.languageCode?.identifier,
               let language = DictationLanguage(rawValue: code), language != .auto else { return nil }
         self = language
     }
-
-    private static let defaultRegions: [String: String] = [
-        "en": "US", "fr": "FR", "de": "DE", "es": "ES", "it": "IT", "pt": "PT", "nl": "NL",
-        "pl": "PL", "sv": "SE", "da": "DK", "fi": "FI", "cs": "CZ", "sk": "SK", "sl": "SI",
-        "hr": "HR", "hu": "HU", "ro": "RO", "bg": "BG", "el": "GR", "et": "EE", "lv": "LV",
-        "lt": "LT", "mt": "MT", "ru": "RU", "uk": "UA",
-    ]
 }
 
 // MARK: - Detection

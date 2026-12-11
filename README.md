@@ -58,7 +58,6 @@ tap arms itself as soon as Accessibility is granted — no restart. Hold **⌥ E
 | Modifier-only shortcut (e.g. ⌃ ⌥) + Space | Hands-free, from a hold |
 | Esc | Cancel the dictation in progress — nothing is typed |
 | The Command Mode shortcut (⌘ ⌥ by default) | **Command Mode**: say how to change the selected text ("make it shorter", "traduis en anglais"); with nothing selected, the whole field is rewritten |
-| ⌥L | Switch the dictation language (Français ⇄ English) |
 | ⌃⌘V / ⌃⌘C | Paste / copy the last transcript |
 
 Both shortcuts are recorded in Réglages ▸ Dictée: any combination of at
@@ -114,7 +113,7 @@ checks and a `--selftest` launch, as CI does (`PUBLIC=1` for a build for others)
 
 ## What happens to the words
 
-Everything below runs on the Mac. Réglages ▸ Transcription (cleanup level, language) and
+Everything below runs on the Mac. Réglages ▸ Transcription (cleanup level) and
 Texte; the main window's Dictionnaire and Snippets pages.
 
 **Cleanup levels.** *None* types what the engine heard. *Light* (the default) applies
@@ -128,8 +127,8 @@ on/off switch migrates once to None / Light. *Formatage code & terminaux* (on by
 amend" → `--amend`, "accolade ouvrante" → `{`) and drops the final full stop of a one-line
 command, in editors and terminals.
 
-**Languages.** Auto, or one of Parakeet v3's 25 European languages. Parakeet gets it as a
-script hint; Apple's engine, while it stands in, listens in that language (Auto: the Mac's). In Auto,
+**Languages.** No language to choose (FLU-158): Parakeet v3 and Précis detect it among the 25
+European languages, Apple's engine, while it stands in, listens in the Mac's language, and
 cleanup detects each dictation's language. English and French have their own fillers,
 spoken punctuation; French also gets its typography (non-breaking
 space before `; : ! ?` and inside « »). Fillers that are also words — "ben", "genre", "du
@@ -189,8 +188,8 @@ Network — every outgoing connection, and nothing else:
   sent (`SUEnableSystemProfiling` off); like any HTTP request it carries a User-Agent with the
   app and Sparkle versions. Réglages › À propos turns it off. See `docs/RELEASING.md`.
 * **Cloud engine, only in Précis mode** (Réglages › Transcription › Précis; Privé is the
-  default, FLU-113): each dictation's audio (Command Mode instructions included), its language
-  and the dictionary's terms (at most 100) go to `api.elevenlabs.io` (Scribe v3) with your own key,
+  default, FLU-113): each dictation's audio (Command Mode instructions included) and the
+  dictionary's terms (at most 100) go to `api.elevenlabs.io` (Scribe v3) with your own key,
   kept in the Keychain. ElevenLabs may keep what it receives under its own terms: the request does
   not ask for zero retention, which ElevenLabs reserves for enterprise accounts. Cleanup stays on
   the Mac. The local engine transcribes the same audio meanwhile and its text is used when the cloud
@@ -218,7 +217,7 @@ Never sent otherwise: audio, transcripts, names, history, meeting notes.
                      │                         │
                      └──► SpeechGate ──────────┘
                                                ▼
-                     DictationPipeline: snippets → language → cleanup level
+                     DictationPipeline: snippets → detected language → cleanup level
                      (none, or the rules)
                                                ▼
                                 DictionaryCorrector (FluenceDictionary)
@@ -290,7 +289,7 @@ Sources/
 | Model download | ~600 MB, first use, on the user's click | OS-managed |
 | French, words wrong (FLU-24 bench, M2) | **6.7 % / 11.5 %**, 100× real time | 7.6 % clean, 24 % tech words via webcam |
 | Live text while speaking | no (on release) | yes |
-| Languages | 25 European, auto-detected or hinted | the dictation language (Auto = the Mac's) |
+| Languages | 25 European, auto-detected | the Mac's language |
 | Dictionary biasing | none (CTC rescoring measured worse, removed in FLU-158) | yes (`contextualStrings`) |
 
 > Whisper, Cohere et Apple (comme choix) : retirés de l'app le 2026-12-10 (FLU-158), décision de
