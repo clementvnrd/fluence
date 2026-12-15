@@ -35,6 +35,8 @@ let package = Package(
         // target can only be typechecked without Xcode, never exercised.
         .target(
             name: "FluenceCore",
+            // Dictation's numbers reuse the meetings' French number parser (FLU-158).
+            dependencies: ["FluenceMeetingCore"],
             path: "Sources/FluenceCore",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),

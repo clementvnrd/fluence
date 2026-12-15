@@ -34,8 +34,11 @@ public enum RuleCleanup {
         case .english, .auto:
             text = EnglishRules.stripFillers(text)
             text = EnglishRules.spokenPunctuation(text)
+            text = DictationFormat.symbols(text)
         case .french:
             text = FrenchRules.stripFillers(text)
+            text = DictationFormat.numbers(text)
+            text = DictationFormat.symbols(text)
             text = FrenchRules.spokenPunctuation(text)
         default:
             text = replace(text, "(?i)\(fenceStart)(?:h+m+|m+h+m+)\(fenceEnd),?", with: "")
@@ -44,6 +47,7 @@ public enum RuleCleanup {
         text = collapseWhitespace(text)
         text = capitalizeSentences(text)
         text = ensureTerminalPunctuation(text)
+        if [.english, .auto, .french].contains(language) { text = DictationFormat.questions(text, french: language != .english) }
         if language == .french, !developer { text = FrenchTypography.apply(to: text) }
         return text
     }
@@ -92,6 +96,10 @@ public enum RuleCleanup {
             if capitalizeNext, character.isLetter {
                 result.append(contentsOf: character.uppercased())
                 capitalizeNext = false
+            } else if capitalizeNext, character.isNumber || "/@#_".contains(character) {
+                // « 10 ans plus tard », « /review », « @claude », « #42 »: the word after keeps its case.
+                result.append(character)
+                capitalizeNext = false
             } else if character == SnippetMatcher.placeholderOpen {
                 // A snippet placeholder stands for a word: its expansion keeps its own case,
                 // and the word after it is mid-sentence.
@@ -110,7 +118,7 @@ public enum RuleCleanup {
     }
 
     /// Abbreviations a sentence goes on after, with their dot.
-    private static let abbreviations: Set<String> = ["etc.", "e.g.", "i.e.", "cf.", "vs.", "ex.", "p."]
+    static let abbreviations: Set<String> = ["etc.", "e.g.", "i.e.", "cf.", "vs.", "ex.", "p."]
 
     static func ensureTerminalPunctuation(_ text: String) -> String {
         // Look through closing quotes and brackets: «oui» and (draft) still end a sentence

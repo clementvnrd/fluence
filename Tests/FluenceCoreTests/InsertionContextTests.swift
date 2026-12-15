@@ -34,7 +34,8 @@ struct InsertionContextTests {
     @Test func lightOutputIsFittedRatherThanCleanedTwice() {
         let comment = DoNoHarmTests.light("comment ça va", .french)
         let budget = DoNoHarmTests.light("le budget est validé", .french)
-        #expect(fit(comment, before: "Bonjour.", after: "") == " Comment ça va.")
+        // A direct question gets its « ? » at Léger (FLU-158 LOT F).
+        #expect(fit(comment, before: "Bonjour.", after: "") == " Comment ça va\u{00A0}?")
         #expect(fit(budget, before: "je pense que ", after: "") == "le budget est validé.")
         #expect(fit(budget, before: "", after: "", chat: true) == "Le budget est validé")
     }

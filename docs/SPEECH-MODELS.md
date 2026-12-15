@@ -338,8 +338,9 @@ percentages as digits.
 
 `MeetingNumbers` (FluenceMeetingCore, contract `meeting-number-vectors.json`) rewrites meeting
 segments' text, after the dictionary, and their words: the words of one number become one word
-spanning their times. It runs on the local pass, its retries and the cloud pass, never on
-dictation. The rules follow the reference's own style:
+spanning their times. It runs on the local pass, its retries and the cloud pass. Dictation at
+« Léger » uses it with a stricter small-number rule (`dictation: true`, FLU-158: 2–9 only before
+a unit or a tech noun, after « version »…, never « les deux »). The rules follow the reference's own style:
 
 * compounds (« vingt-trois », « deux mille vingt-six », 1990-reform hyphens), decimals
   (« virgule ») and percentages (« pour cent » → %; the reference wrote % 8 times, « pour cent »
