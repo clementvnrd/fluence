@@ -7,7 +7,8 @@
 #   Tools/generate_third_party_notices.sh <checkouts-dir>      # e.g. $(SCRATCH)/checkouts
 #
 # The models section is written by hand below: models are downloaded at runtime, so no package
-# carries their licence. Each entry was read on its Hugging Face model card on 2026-10-11.
+# carries their licence. Each entry was read on its Hugging Face model card on 2026-10-11
+# (Cohere Transcribe 2.0 Nano on 2026-12-15, FLU-150).
 set -euo pipefail
 
 CHECKOUTS="${1:?usage: $0 <SwiftPM checkouts directory>}"
@@ -56,7 +57,8 @@ HEADER
         ThirdPartyLicenses/fastcluster-LICENSE.md \
         ThirdPartyLicenses/NemoTextProcessing-LICENSE.md \
         ThirdPartyLicenses/JapaneseG2P-LICENSE.md \
-        ThirdPartyLicenses/KokoroAneSpanishFrenchG2P-LICENSE.md
+        ThirdPartyLicenses/KokoroAneSpanishFrenchG2P-LICENSE.md \
+        ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md
 
     library "Sparkle" sparkle Sparkle \
         "https://github.com/sparkle-project/Sparkle" "MIT, plus the licences of the code it bundles" \
@@ -79,6 +81,12 @@ and runs them on this Mac.
   post-training of NVIDIA's parakeet-tdt-0.6b-v3 by moondream (moondream/parakeet-ultra).
   Licence: CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/
   Copyright NVIDIA and moondream. Converted to Core ML and quantized by FluidInference.
+
+* Cohere Transcribe 2.0 Nano, Core ML build by FluidInference
+  (FluidInference/cohere-transcribe-2.0-nano-coreml), from Cohere Labs'
+  cohere-transcribe-2.0-nano (CohereLabs/cohere-transcribe-2.0-nano). Used in « Précis ».
+  Licence: Apache-2.0, https://www.apache.org/licenses/LICENSE-2.0
+  Copyright Cohere. Converted to Core ML and quantized by FluidInference.
 
 * Speaker diarization, Core ML conversion by FluidInference of pyannote's
   speaker-diarization-community-1 (FluidInference/speaker-diarization-coreml).
