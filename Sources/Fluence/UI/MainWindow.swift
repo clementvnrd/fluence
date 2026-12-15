@@ -167,7 +167,7 @@ private struct AppSidebar: View {
     }
 
     /// « ⌥ Espace · Parakeet » (Clement, FLU-37): the configured shortcut and the engine — the
-    /// cloud's name while Précis writes (FLU-134).
+    /// cloud's name while Cloud writes (FLU-134).
     private var statusText: String {
         ShortcutLabel.status(
             shortName: settings.pushToTalkKey.shortName,

@@ -4,16 +4,19 @@ import Foundation
 // outside app's result, and how a finished comparison is ranked and labelled. Pure, so the
 // rules are tested here; the app only runs the engines and draws the rows.
 
-/// An on-device engine: Parakeet, or Apple standing in for it (FLU-158).
+/// An on-device engine: Parakeet, Apple standing in for it (FLU-158), or Cohere, Précis'
+/// engine (FLU-150).
 public enum ComparedEngine: String, CaseIterable, Sendable {
     case apple
     case parakeet
+    case cohere
 
     /// The row title. Short on purpose: the comparison card has little room.
     public var displayName: String {
         switch self {
         case .apple: "Apple"
         case .parakeet: "Parakeet"
+        case .cohere: "Cohere"
         }
     }
 }
@@ -21,11 +24,11 @@ public enum ComparedEngine: String, CaseIterable, Sendable {
 public enum ComparisonPlan {
     /// The engines a comparison runs, in the order they run.
     ///
-    /// Apple always: its speech model comes with macOS. Parakeet only when its model is already
-    /// on disk. A comparison never downloads it (~600 MB): a recording is not the moment to
-    /// start that unasked. The comparison window offers Parakeet's download as a button instead.
-    public static func engines(parakeetOnDisk: Bool) -> [ComparedEngine] {
-        parakeetOnDisk ? [.apple, .parakeet] : [.apple]
+    /// Apple always: its speech model comes with macOS. Parakeet and Cohere only when their
+    /// model is already on disk. A comparison never downloads one (~600 MB): a recording is not
+    /// the moment to start that unasked. The comparison window offers Parakeet's download instead.
+    public static func engines(parakeetOnDisk: Bool, cohereOnDisk: Bool) -> [ComparedEngine] {
+        [.apple] + (parakeetOnDisk ? [.parakeet] : []) + (cohereOnDisk ? [.cohere] : [])
     }
 
     /// Whether the comparison waits for an outside dictation app's result.

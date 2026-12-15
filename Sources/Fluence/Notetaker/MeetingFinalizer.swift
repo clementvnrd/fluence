@@ -29,7 +29,7 @@ extension MeetingAudioSpoolReader: AudioSampleSource {}
 /// the room, `R1…Rn` (`InRoomSpeakers`). Off, or on any failure, the mic stays the user's
 /// alone, as before.
 ///
-/// For a meeting recorded in Précis (FLU-132), ElevenLabs transcribes the call's spool first
+/// For a meeting recorded in Cloud (FLU-132), ElevenLabs transcribes the call's spool first
 /// (`MeetingCloud`): its words replace the live system segments and its voices replace step
 /// 1's diarizer; the mic keeps its live, echo-cancelled segments (the raw mic spool still
 /// holds the call's echo). Steps 1b to 4 run unchanged. On any cloud failure the pass runs on
@@ -46,13 +46,13 @@ enum MeetingFinalizer {
         /// FLU-33, hidden setting: the mic spool to diarize for the people in the room; nil
         /// keeps the mic the user's alone.
         var roomSpool: URL?
-        /// FLU-132: recorded in Précis, and its key still there; nil otherwise.
+        /// FLU-132: recorded in Cloud, and its key still there; nil otherwise.
         var cloud: MeetingCloud.Request?
     }
 
     struct Output: Sendable {
         var meeting: Meeting
-        /// FLU-147: why a meeting recorded in Précis was transcribed on the Mac after all.
+        /// FLU-147: why a meeting recorded in Cloud was transcribed on the Mac after all.
         var cloudFallback: CloudError?
     }
 

@@ -121,6 +121,8 @@ final class MeetingSession {
 
         let clock = speechClock
         let failedUtterances = failedUtterances
+        // FLU-150: recorded in Précis, transcribed by Cohere (Parakeet when it cannot).
+        let precise = Settings.shared.transcriptionMode == .precis
         let callbacks = ChannelPipeline.Callbacks(
             segment: { segment in Task { @MainActor in onSegment(segment) } },
             speech: { _, time in clock.heard(at: time) },
@@ -131,14 +133,14 @@ final class MeetingSession {
             let systemSpool = try MeetingAudioSpool(url: MeetingAudioSpool.url(in: directory, source: .system), key: key)
             systemPipeline = ChannelPipeline(
                 source: .system, meetingStart: startHost, spool: systemSpool, reference: reference,
-                hasSystemChannel: true, corrector: corrector, callbacks: callbacks
+                hasSystemChannel: true, precise: precise, corrector: corrector, callbacks: callbacks
             )
         } else {
             systemPipeline = nil
         }
         micPipeline = ChannelPipeline(
             source: .microphone, meetingStart: startHost, spool: micSpool, reference: reference,
-            hasSystemChannel: self.tap != nil, corrector: corrector, callbacks: callbacks
+            hasSystemChannel: self.tap != nil, precise: precise, corrector: corrector, callbacks: callbacks
         )
 
         // The level is measured here rather than in the capture callbacks: the tap's runs on the

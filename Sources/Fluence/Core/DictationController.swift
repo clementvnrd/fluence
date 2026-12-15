@@ -17,6 +17,7 @@ import OSLog
 func engineForCurrentSetting() -> any TranscriptionEngine {
     // The disk is read again at each key-down: a download that just finished counts at once.
     ParakeetDownload.shared.refresh()
+    CohereDownload.shared.refresh()
     let local = newEngine(Settings.shared.activeEngine)
     // FLU-113: the cloud on top of the local engine, which stays the fallback. Never in compare
     // mode, which runs its own engines on the recording.
@@ -24,13 +25,14 @@ func engineForCurrentSetting() -> any TranscriptionEngine {
     return CloudEngine(provider: provider, local: local)
 }
 
-/// A new engine of one kind. Parakeet only once its model is on disk (FLU-29): its `start()`
-/// would otherwise download 600 MB behind « Parlez maintenant… ».
+/// A new engine of one kind. Parakeet and Cohere only once their model is on disk (FLU-29,
+/// FLU-150): nothing is downloaded behind « Parlez maintenant… ».
 @MainActor
 func newEngine(_ kind: SpeechEngineChoice) -> any TranscriptionEngine {
     switch kind {
     case .apple: AppleSpeechEngine()
     case .parakeet: ParakeetEngine()
+    case .cohere: CohereEngine()
     }
 }
 
@@ -339,8 +341,10 @@ final class DictationController {
 
         // A Command Mode instruction is never a comparison: it is applied, not compared.
         let isComparing = Settings.shared.compareMode && !command && heard == nil
-        // FLU-29: Parakeet only once its model is whole on disk; Apple until then.
+        // FLU-29: Parakeet only once its model is whole on disk; Apple until then (FLU-150: the
+        // same for Cohere in Précis, Parakeet until then).
         ParakeetDownload.shared.refresh()
+        CohereDownload.shared.refresh()
         let kind = Settings.shared.activeEngine
         let session = DictationSession(
             source: source,

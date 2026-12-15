@@ -504,7 +504,7 @@ struct TranscriptionSettingsSection: View {
                 SettingsRow(
                     systemImage: "square.split.2x1",
                     title: "Mode comparaison",
-                    info: "Chaque dictée passe par Apple et Parakeet, côte à côte. Rien n'est tapé dans ce mode."
+                    info: "Chaque dictée passe par Apple, Parakeet et Cohere (s'il est téléchargé), côte à côte. Rien n'est tapé dans ce mode."
                 ) {
                     HStack(spacing: DS.Space.snug) {
                         CapButton(title: "Ouvrir", height: 24) {
@@ -584,6 +584,7 @@ struct TranscriptionSettingsSection: View {
                     await models.moveToTrash(model.model)
                     // FLU-29: Parakeet gone from disk means Apple again until it is fetched.
                     ParakeetDownload.shared.refresh()
+                    CohereDownload.shared.refresh()
                 }
             }
             Button("Annuler", role: .cancel) {}
@@ -593,7 +594,7 @@ struct TranscriptionSettingsSection: View {
     }
 }
 
-/// What `ModelDownloadRow` shows and drives: Parakeet's download.
+/// What `ModelDownloadRow` shows and drives: Parakeet's or Cohere's download.
 @MainActor
 protocol ModelDownload: AnyObject, Observable {
     var phase: ModelDownloadPhase { get }
@@ -608,10 +609,14 @@ extension ParakeetDownload: ModelDownload {
     static var modelName: String { "Parakeet Ultra" }
 }
 
+extension CohereDownload: ModelDownload {
+    static var modelName: String { "Cohere Transcribe 2 Nano" }
+}
+
 /// FLU-29 (mock-up 04): a model's download in Réglages › Transcription — a button before, a
 /// bar with ✕ during, « Réessayer » after a failure. Another engine takes the dictations
 /// until it is done, and the subtitle says which.
-private struct ModelDownloadRow<Download: ModelDownload>: View {
+struct ModelDownloadRow<Download: ModelDownload>: View {
     let download: Download
     var standIn = "Apple"
 

@@ -187,7 +187,7 @@ struct MeetingDetectionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if !controller.pendingDownloads.isEmpty {
                         Text("Première réunion : Fluence va télécharger ses modèles locaux depuis Hugging Face. "
-                            + (MeetingCloud.isOn ? "Mode Précis : la voix des participants part chez ElevenLabs." : "Votre audio ne quitte jamais ce Mac."))
+                            + (MeetingCloud.isOn ? "Mode Cloud : la voix des participants part chez ElevenLabs." : "Votre audio ne quitte jamais ce Mac."))
                             .font(DS.Font.caption)
                             .foregroundStyle(DS.Color.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -414,7 +414,7 @@ private struct RecordingPanelExpanded: View {
                 HStack {
                     Text("Transcription en direct").font(DS.Font.silkscreen).foregroundStyle(DS.Color.silkscreen)
                     Spacer()
-                    // FLU-132: a meeting recorded in Précis has its call transcribed by ElevenLabs afterwards.
+                    // FLU-132: a meeting recorded in Cloud has its call transcribed by ElevenLabs afterwards.
                     let cloud = controller.meeting?.cloudAllowed == true
                     HStack(spacing: 4) {
                         Image(systemName: cloud ? "cloud" : "lock.fill").font(.system(size: 8)).accessibilityHidden(true)

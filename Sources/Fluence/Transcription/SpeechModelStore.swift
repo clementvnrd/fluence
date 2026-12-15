@@ -21,6 +21,7 @@ final class SpeechModelStore {
     nonisolated static func folder(for model: SpeechModel) -> URL {
         switch model {
         case .parakeetUltra: AsrModels.defaultCacheDirectory(for: .ultra)
+        case .cohereNano: CohereModels.folder
         case .parakeetV3: AsrModels.defaultCacheDirectory(for: .v3)
         case .parakeetVocabulary: CtcModels.defaultCacheDirectory(for: .ctc110m)
         case .whisper: AppPaths.support.appendingPathComponent("WhisperModels", isDirectory: true)
@@ -34,14 +35,14 @@ final class SpeechModelStore {
         isRefreshing = true
         defer { isRefreshing = false }
         let sizes = await Task.detached(priority: .utility) { Self.measure() }.value
-        installed = SpeechModelInventory.installed(sizes: sizes)
+        installed = SpeechModelInventory.installed(sizes: sizes, precise: Settings.shared.transcriptionMode == .precis)
     }
 
     /// Moves the model's folder to the Trash. Refused for a model in use, checked again here
     /// rather than trusted from the row that was clicked.
     func moveToTrash(_ model: SpeechModel) async {
         failure = nil
-        guard !model.isUsed else {
+        guard !model.isUsed(precise: Settings.shared.transcriptionMode == .precis) else {
             failure = "\(model.displayName) est utilisé : rien n'a été supprimé."
             return
         }

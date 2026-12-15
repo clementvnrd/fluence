@@ -18,11 +18,12 @@ private func row(
 
 struct ComparisonPlanTests {
     @Test func aFreshAccountComparesAppleAloneAndDownloadsNothing() {
-        #expect(ComparisonPlan.engines(parakeetOnDisk: false) == [.apple])
+        #expect(ComparisonPlan.engines(parakeetOnDisk: false, cohereOnDisk: false) == [.apple])
     }
 
-    @Test func parakeetJoinsOnlyOnceOnDisk() {
-        #expect(ComparisonPlan.engines(parakeetOnDisk: true) == [.apple, .parakeet])
+    @Test func parakeetAndCohereJoinOnlyOnceOnDisk() {
+        #expect(ComparisonPlan.engines(parakeetOnDisk: true, cohereOnDisk: false) == [.apple, .parakeet])
+        #expect(ComparisonPlan.engines(parakeetOnDisk: true, cohereOnDisk: true) == [.apple, .parakeet, .cohere])
     }
 
     @Test func waitsForAnOutsideAppOnlyWhenFluencePressedItsKey() {

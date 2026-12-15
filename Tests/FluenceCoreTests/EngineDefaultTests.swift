@@ -5,18 +5,42 @@ import Testing
 
 /// FLU-29 / FLU-158: Parakeet Ultra in every language, Apple only until it is on disk. The
 /// engine once stored (apple, whisper, cohere, parakeet) is not read any more, so every stored
-/// value lands on this rule: Parakeet once downloaded.
+/// value lands on this rule: Parakeet once downloaded. FLU-150: Précis runs Cohere once on disk.
 struct EngineDefaultTests {
     @Test func parakeetOnceReadyAppleUntilThen() {
-        #expect(EngineDefault.active(parakeetReady: true) == .parakeet)
-        #expect(EngineDefault.active(parakeetReady: false) == .apple)
+        #expect(EngineDefault.active(mode: .rapide, parakeetReady: true, cohereReady: true) == .parakeet)
+        #expect(EngineDefault.active(mode: .rapide, parakeetReady: false, cohereReady: false) == .apple)
     }
 
-    /// Whisper and Cohere are gone: no engine but Parakeet and its stand-in can be named.
-    @Test func onlyParakeetAndItsStandInRemain() {
-        #expect(ComparedEngine.allCases == [.apple, .parakeet])
+    /// FLU-150: Précis is Cohere, local; Parakeet (then Apple) dictates until Cohere is on disk.
+    @Test func preciseRunsCohereOnceOnDisk() {
+        #expect(EngineDefault.active(mode: .precis, parakeetReady: true, cohereReady: true) == .cohere)
+        #expect(EngineDefault.active(mode: .precis, parakeetReady: true, cohereReady: false) == .parakeet)
+        #expect(EngineDefault.active(mode: .precis, parakeetReady: false, cohereReady: false) == .apple)
+    }
+
+    /// Cloud keeps Parakeet under `CloudEngine`, as the old « Précis » did.
+    @Test func cloudWrapsParakeet() {
+        #expect(EngineDefault.active(mode: .cloud, parakeetReady: true, cohereReady: true) == .parakeet)
+        #expect(EngineDefault.active(mode: .cloud, parakeetReady: false, cohereReady: true) == .apple)
+    }
+
+    /// Whisper is gone; Cohere is back as Précis' engine (FLU-150).
+    @Test func parakeetItsStandInAndCohere() {
+        #expect(ComparedEngine.allCases == [.apple, .parakeet, .cohere])
+        #expect(ComparedEngine.cohere.displayName == "Cohere")
         #expect(ComparedEngine(rawValue: "whisper") == nil)
-        #expect(ComparedEngine(rawValue: "cohere") == nil)
+    }
+
+    /// FLU-150: one stored mode. Before it, a stored cloud provider meant the cloud mode.
+    @Test func storedModeOrMigratedFromTheCloudProvider() {
+        #expect(TranscriptionMode.stored(nil, cloudProvider: nil) == .rapide)
+        #expect(TranscriptionMode.stored(nil, cloudProvider: "elevenlabs") == .cloud)
+        #expect(TranscriptionMode.stored(nil, cloudProvider: "mistral") == .rapide)
+        #expect(TranscriptionMode.stored("precis", cloudProvider: "elevenlabs") == .precis)
+        #expect(TranscriptionMode.stored("rapide", cloudProvider: "elevenlabs") == .rapide)
+        #expect(TranscriptionMode.stored("cloud", cloudProvider: nil) == .cloud)
+        #expect(TranscriptionMode.stored("garbage", cloudProvider: nil) == .rapide)
     }
 }
 

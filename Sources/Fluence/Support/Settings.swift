@@ -2,17 +2,19 @@ import FluenceCore
 import Foundation
 import Observation
 
-/// The local engine a dictation runs on: Parakeet, or Apple standing in until Parakeet's model
-/// is on disk (FLU-158: neither is a user choice any more, and nothing stores it).
+/// The local engine a dictation runs on: Parakeet, Apple standing in until Parakeet's model
+/// is on disk (FLU-158), or Cohere in Précis (FLU-150). Picked from the mode, never stored.
 enum SpeechEngineChoice: String, CaseIterable, Sendable {
     case apple
     case parakeet
+    case cohere
 
     /// The name shown in menus; history rows store it as their `engine`.
     var displayName: String {
         switch self {
         case .apple: "Apple (streaming)"
         case .parakeet: "Parakeet (batch)"
+        case .cohere: "Cohere (batch)"
         }
     }
 
@@ -24,6 +26,7 @@ enum SpeechEngineChoice: String, CaseIterable, Sendable {
         switch self {
         case .apple: .apple
         case .parakeet: .parakeet
+        case .cohere: .cohere
         }
     }
 
@@ -31,6 +34,7 @@ enum SpeechEngineChoice: String, CaseIterable, Sendable {
         switch engine {
         case .apple: self = .apple
         case .parakeet: self = .parakeet
+        case .cohere: self = .cohere
         }
     }
 }
@@ -63,15 +67,22 @@ final class Settings {
         selectedMicrophoneName = device?.name
     }
 
-    /// The engine a dictation runs on now: Parakeet once its model is complete on disk, Apple
-    /// meanwhile — nothing is downloaded at a key-down. The `engine` once stored is not read
-    /// (FLU-158): Apple, Whisper and Cohere all land on Parakeet.
+    /// The engine a dictation runs on now (`EngineDefault`): Cohere in Précis, Parakeet
+    /// otherwise, each once complete on disk — nothing is downloaded at a key-down. The `engine`
+    /// once stored is not read (FLU-158).
     var activeEngine: SpeechEngineChoice {
-        SpeechEngineChoice(EngineDefault.active(parakeetReady: ParakeetDownload.shared.isReady))
+        SpeechEngineChoice(EngineDefault.active(
+            mode: transcriptionMode,
+            parakeetReady: ParakeetDownload.shared.isReady,
+            cohereReady: CohereDownload.shared.isReady
+        ))
     }
 
     /// Apple stands in for a Parakeet still to download: Réglages shows the download card.
     var isWaitingForParakeet: Bool { !ParakeetDownload.shared.isReady }
+
+    /// FLU-150: Précis dictates with Parakeet until Cohere is on disk; Réglages shows its download.
+    var isWaitingForCohere: Bool { transcriptionMode == .precis && !CohereDownload.shared.isReady }
 
     /// Every engine transcribes each recording and the results go to the comparison window;
     /// the focused app receives nothing. A developer tool, compiled out of public builds and
@@ -84,19 +95,25 @@ final class Settings {
     }
     #endif
 
-    /// FLU-113: the cloud engine's provider, nil while it is off (the default). On, each
-    /// dictation's audio goes to it with the user's key; the local engine still runs, as the
-    /// fallback (`CloudEngine`).
-    var cloudProvider: CloudProvider? {
-        didSet { defaults.set(cloudProvider?.rawValue, forKey: Keys.cloudProvider) }
+    /// FLU-150: Rapide (Parakeet, the default), Précis (Cohere, local) or Cloud (ElevenLabs).
+    var transcriptionMode: TranscriptionMode {
+        didSet {
+            defaults.set(transcriptionMode.rawValue, forKey: Keys.transcriptionMode)
+            // Kept in step so a build from before FLU-150 still finds its cloud switch.
+            defaults.set(cloudProvider?.rawValue, forKey: Keys.cloudProvider)
+        }
     }
+
+    /// FLU-113: the cloud engine's provider in Cloud mode, nil otherwise. Each dictation's audio
+    /// goes to it with the user's key; the local engine still runs, as the fallback (`CloudEngine`).
+    var cloudProvider: CloudProvider? { transcriptionMode == .cloud ? .elevenLabs : nil }
 
     /// FLU-134: where the next dictation's voice goes, nil when it stays on this Mac.
     var sentCloud: CloudProvider? {
         TranscriptionRoute.sentTo(cloud: cloudProvider, hasKey: cloudProvider.map { CloudKeys.shared.has($0) } ?? false, compareMode: compareMode)
     }
 
-    /// Where anything can go: Précis with its key. Unlike `sentCloud`, compare mode does not
+    /// Where anything can go: Cloud with its key. Unlike `sentCloud`, compare mode does not
     /// pause it, because a meeting recorded now still goes there (FLU-132). The privacy texts read it.
     var anyCloud: CloudProvider? {
         cloudProvider.flatMap { CloudKeys.shared.has($0) ? $0 : nil }
@@ -194,7 +211,9 @@ final class Settings {
         static let soundEnabled = "soundEnabled"
         static let pauseMediaWhileDictating = "pauseMediaWhileDictating"
         static let compareMode = "compareMode"
+        /// Before FLU-150, the only cloud setting; read once by the mode's migration.
         static let cloudProvider = "cloudProvider"
+        static let transcriptionMode = "transcriptionMode"
         static let historyRetention = "historyRetention"
         static let maxRecordingMinutes = "maxRecordingMinutes"
         static let selectedMicrophoneUID = "selectedMicrophoneUID"
@@ -249,7 +268,8 @@ final class Settings {
         #if !FLUENCE_WITHOUT_WISPR
         compareMode = defaults.object(forKey: Keys.compareMode) as? Bool ?? false
         #endif
-        cloudProvider = CloudProvider(rawValue: defaults.string(forKey: Keys.cloudProvider) ?? "")
+        transcriptionMode = TranscriptionMode.stored(
+            defaults.string(forKey: Keys.transcriptionMode), cloudProvider: defaults.string(forKey: Keys.cloudProvider))
         soundEnabled = defaults.object(forKey: Keys.soundEnabled) as? Bool ?? true
         pauseMediaWhileDictating = defaults.object(forKey: Keys.pauseMediaWhileDictating) as? Bool ?? true
         historyRetention = HistoryRetention(rawValue: defaults.string(forKey: Keys.historyRetention) ?? "")
@@ -261,7 +281,7 @@ final class Settings {
     }
 
     /// Prewarms the engine the next dictation runs on, in the background, so the first hold
-    /// starts instantly. Never downloads Parakeet: until it is on disk Apple is the one warmed.
+    /// starts instantly. Never downloads: until a model is on disk its stand-in is the one warmed.
     func prewarmCurrentEngine() {
         switch activeEngine {
         case .apple:
@@ -272,6 +292,11 @@ final class Settings {
             guard ParakeetModels.isDownloaded else { return }
             Task.detached(priority: .utility) {
                 _ = try? await ParakeetModels.shared.manager()
+            }
+        case .cohere:
+            // FLU-150: Cohere's first load compiles for ~25 s; better here than on a key-down.
+            Task.detached(priority: .utility) {
+                _ = try? await CohereModels.shared.models()
             }
         }
     }

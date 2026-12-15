@@ -1,16 +1,31 @@
 import Foundation
 
-/// Which speech engine a dictation runs on (FLU-29, FLU-158).
+/// Which speech engine a dictation runs on (FLU-29, FLU-158, FLU-150).
 ///
-/// Parakeet Ultra, in every dictation language (they are its 25). It is the only local engine
-/// the user sees since FLU-158: Whisper and Cohere were removed and Apple is no longer a choice,
-/// so the engine once stored in the settings is not read any more. Apple, which ships with
-/// macOS, only stands in while Parakeet's model is not complete on disk: no dictation ever waits
-/// behind a 600 MB download.
+/// Parakeet Ultra in Rapide and under Cloud, Cohere Transcribe 2 Nano in Précis; the engine once
+/// stored in the settings is not read any more. Nothing waits behind a download: Précis dictates
+/// with Parakeet until Cohere is complete on disk, and Apple, which ships with macOS, stands in
+/// while Parakeet is not.
 public enum EngineDefault {
     /// The engine that runs at key-down.
-    public static func active(parakeetReady: Bool) -> ComparedEngine {
-        parakeetReady ? .parakeet : .apple
+    public static func active(mode: TranscriptionMode, parakeetReady: Bool, cohereReady: Bool) -> ComparedEngine {
+        if mode == .precis, cohereReady { return .cohere }
+        return parakeetReady ? .parakeet : .apple
+    }
+}
+
+/// FLU-150: the three cards of Réglages › Transcription, one stored value.
+public enum TranscriptionMode: String, CaseIterable, Sendable {
+    /// Parakeet, on this Mac (the default; « Privé » before FLU-150).
+    case rapide
+    /// Cohere Transcribe 2 Nano, on this Mac: fewer errors, about three times slower.
+    case precis
+    /// ElevenLabs with the user's key, Parakeet as the fallback (« Précis » before FLU-150).
+    case cloud
+
+    /// The stored mode; before FLU-150 only a cloud provider was stored, which meant Cloud.
+    public static func stored(_ raw: String?, cloudProvider: String?) -> TranscriptionMode {
+        raw.flatMap(TranscriptionMode.init) ?? (cloudProvider.flatMap(CloudProvider.init) == nil ? .rapide : .cloud)
     }
 }
 

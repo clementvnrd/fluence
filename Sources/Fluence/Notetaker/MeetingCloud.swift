@@ -3,7 +3,7 @@ import FluenceCore
 import FluenceDictionary
 import Foundation
 
-/// FLU-132: a meeting recorded in Précis is transcribed by ElevenLabs (Scribe v3) before the
+/// FLU-132: a meeting recorded in Cloud is transcribed by ElevenLabs (Scribe v3) before the
 /// final pass: the call's channel, with its voices told apart. The mic is not sent: its spool is
 /// raw, echo included, and its live segments are already echo-cancelled and the user's (A3-4).
 /// The spool is decrypted in memory into the request body itself and uploaded from memory;
@@ -24,12 +24,12 @@ enum MeetingCloud {
         var turns: [SpeakerTurn]
     }
 
-    /// Précis with its key: what a meeting started now is recorded under, and what its texts say.
+    /// Cloud with its key: what a meeting started now is recorded under, and what its texts say.
     @MainActor static var isOn: Bool {
         Settings.shared.anyCloud != nil
     }
 
-    /// Nil unless the meeting was recorded in Précis (A3-11) and Précis still has a readable
+    /// Nil unless the meeting was recorded in Cloud (A3-11) and Cloud still has a readable
     /// key (a fallback, recorded).
     @MainActor static func request(_ meeting: Meeting) -> Request? {
         guard meeting.cloudAllowed == true, let provider = Settings.shared.cloudProvider else { return nil }

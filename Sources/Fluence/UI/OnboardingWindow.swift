@@ -491,7 +491,7 @@ private struct OnboardingView: View {
             }
             HStack(spacing: 6) {
                 Image(systemName: settings.anyCloud == nil ? "lock.fill" : "scope").font(.system(size: 10))
-                // FLU-134: in Précis the sound does leave this computer.
+                // FLU-134: in Cloud the sound does leave this computer.
                 Text(settings.anyCloud.map(TranscriptionRoute.sentNote) ?? "Le son ne quitte pas ce Mac.")
                     .fixedSize(horizontal: false, vertical: true)
             }

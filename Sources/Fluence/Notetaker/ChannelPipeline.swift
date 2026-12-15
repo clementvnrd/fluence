@@ -79,7 +79,7 @@ final class ReferenceBuffer: @unchecked Sendable {
 ///                              │
 ///                   UtteranceSegmenter (≤ 30 s, cut at 2 s pauses)
 ///                              │
-///                   Parakeet per utterance ─► words on the meeting clock
+///          Parakeet (Cohere in Précis) per utterance ─► words on the meeting clock
 ///                              │
 ///                   DictionaryCorrector ─► TranscriptSegment (mic = me, system = S?)
 /// ```
@@ -117,6 +117,10 @@ actor ChannelPipeline {
     private let reference: ReferenceBuffer?
     /// Whether a system channel exists to cancel against (mic only).
     private let hasSystemChannel: Bool
+    /// FLU-150: recorded in Précis, so Cohere transcribes the cuts while it can.
+    private let precise: Bool
+    /// Cohere was missing or failed once: Parakeet takes the rest of the channel.
+    private var cohereFailed = false
 
     private var aligner = TimelineAligner()
     private var spoolFailed = false
@@ -156,6 +160,7 @@ actor ChannelPipeline {
         spool: MeetingAudioSpool?,
         reference: ReferenceBuffer?,
         hasSystemChannel: Bool,
+        precise: Bool,
         corrector: DictionaryCorrector,
         callbacks: Callbacks
     ) {
@@ -164,6 +169,7 @@ actor ChannelPipeline {
         self.spool = spool
         self.reference = reference
         self.hasSystemChannel = hasSystemChannel
+        self.precise = precise
         self.corrector = corrector
         self.callbacks = callbacks
     }
@@ -232,7 +238,7 @@ actor ChannelPipeline {
             }
             do {
                 let vad = evidence(from: start, to: end)
-                if let segment = try await Self.transcribe(audio, start: span.start, source: source, vad: vad, corrector: corrector, manager: manager) {
+                if let segment = try await Self.transcribe(audio, start: span.start, source: source, vad: vad, corrector: corrector, engine: .parakeet(manager)) {
                     produced.append(segment)
                 }
             } catch {
@@ -248,7 +254,7 @@ actor ChannelPipeline {
 
     /// The speech engine for a retry, or `nil` when it cannot be loaded (offline before the
     /// first download): then nothing is tried, as every utterance would fail the same way,
-    /// each after its own network wait.
+    /// each after its own network wait. Parakeet even in Précis: the cut already failed once.
     static func loadEngine(keeping count: Int) async -> AsrManager? {
         do {
             return try await ParakeetModels.shared.manager()
@@ -281,7 +287,7 @@ actor ChannelPipeline {
             do {
                 let audio = reader.samples(from: start, count: end - start)
                 // No VAD evidence at a later launch: the guard keeps whatever is heard.
-                if let segment = try await transcribe(audio, start: span.start, source: span.source, vad: [], corrector: corrector, manager: manager) {
+                if let segment = try await transcribe(audio, start: span.start, source: span.source, vad: [], corrector: corrector, engine: .parakeet(manager)) {
                     segments.append(segment)
                 }
             } catch {
@@ -475,8 +481,17 @@ actor ChannelPipeline {
     private func transcribeHoldingModels(_ samples: [Float], startSample: Int, vad: [Float]) async {
         let start = Double(startSample) / Self.rate
         do {
-            let manager = try await ParakeetModels.shared.manager()
-            guard let segment = try await Self.transcribe(samples, start: start, source: source, vad: vad, corrector: corrector, manager: manager) else { return }
+            let segment: TranscriptSegment?
+            do {
+                segment = try await Self.transcribe(samples, start: start, source: source, vad: vad, corrector: corrector, engine: try await engine())
+            } catch where precise && !cohereFailed {
+                // FLU-150: Cohere failed on this cut; Parakeet takes it and the rest of the channel.
+                cohereFailed = true
+                Log.speech.error("meeting \(self.source.rawValue, privacy: .public) · Cohere failed, Parakeet transcribes from here: \(error.localizedDescription, privacy: .public)")
+                Diagnostics.recovery("meeting.cohere.fallback", error)
+                segment = try await Self.transcribe(samples, start: start, source: source, vad: vad, corrector: corrector, engine: try await engine())
+            }
+            guard let segment else { return }
             produced.append(segment)
             callbacks.segment(segment)
         } catch {
@@ -489,26 +504,63 @@ actor ChannelPipeline {
         }
     }
 
-    /// One utterance through Parakeet, on the meeting clock. `nil` when it held no words, or
+    /// FLU-150: Cohere for a meeting recorded in Précis while it is on disk and has not failed,
+    /// Parakeet otherwise; a missing Cohere is said once in the log.
+    private func engine() async throws -> MeetingEngine {
+        if precise, !cohereFailed {
+            if CohereModels.isDownloaded { return .cohere }
+            cohereFailed = true
+            Log.speech.info("meeting \(self.source.rawValue, privacy: .public) · Cohere not on disk, Parakeet transcribes")
+            Diagnostics.recovery("meeting.cohere.missing")
+        }
+        return .parakeet(try await ParakeetModels.shared.manager())
+    }
+
+    /// Who transcribes a cut (FLU-150).
+    enum MeetingEngine {
+        case parakeet(AsrManager)
+        case cohere
+    }
+
+    /// One utterance through the engine, on the meeting clock. `nil` when it held no words, or
     /// when `vad` (its hop probabilities) says it was no speech (FLU-147); throws when the
     /// engine failed. No language hint: on French it made Parakeet worse (FLU-147,
-    /// docs/SPEECH-MODELS.md), and a meeting may not be in the dictation's language.
+    /// docs/SPEECH-MODELS.md), Cohere looped once with it, and a meeting may not be in the
+    /// dictation's language.
     static func transcribe(
         _ samples: [Float],
         start: TimeInterval,
         source: AudioSource,
         vad: [Float],
         corrector: DictionaryCorrector,
-        manager: AsrManager
+        engine: MeetingEngine
     ) async throws -> TranscriptSegment? {
         let end = start + Double(samples.count) / rate
         // Parakeet refuses less than 0.3 s; trailing silence does not move the timings.
         var audio = samples
         if audio.count < 8_000 { audio += [Float](repeating: 0, count: 8_000 - audio.count) }
 
-        var decoderState = try TdtDecoderState()
-        let result = try await manager.transcribe(audio, decoderState: &decoderState, language: nil)
-        let text = TranscriptHealth.withoutUnknownTokens(result.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        let raw: String
+        let tokens: [TimedToken]
+        switch engine {
+        case .parakeet(let manager):
+            var decoderState = try TdtDecoderState()
+            let result = try await manager.transcribe(audio, decoderState: &decoderState, language: nil)
+            raw = result.text
+            tokens = (result.tokenTimings ?? []).map {
+                TimedToken(text: $0.token, start: $0.startTime, end: $0.endTime, confidence: $0.confidence)
+            }
+        case .cohere:
+            let result = try await CohereModels.shared.transcribe(audio, mode: CohereModels.meetingMode)
+            raw = result.text
+            // One timing per word (`▁word`). FluidAudio 0.18.7 reports confidence 0 for every
+            // Cohere word (14 443 words measured, FLU-150), which would grey them all.
+            // shortcut: Cohere confidence not calibrated, flag nothing until measured on real dictations
+            tokens = (result.tokenTimings ?? []).map {
+                TimedToken(text: $0.token, start: $0.startTime, end: $0.endTime, confidence: 1)
+            }
+        }
+        let text = TranscriptHealth.withoutUnknownTokens(raw.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !text.isEmpty else { return nil }
         guard HallucinationGuard.keeps(text: text, vad: vad) else {
             let mean = vad.reduce(0, +) / Float(vad.count)
@@ -523,9 +575,6 @@ actor ChannelPipeline {
             return nil
         }
 
-        let tokens = (result.tokenTimings ?? []).map {
-            TimedToken(text: $0.token, start: $0.startTime, end: $0.endTime, confidence: $0.confidence)
-        }
         // FLU-159: numbers as digits, in the words and the text alike (meetings only).
         let words = MeetingNumbers.words(WordBuilder.words(from: tokens, offset: start))
         return TranscriptSegment(

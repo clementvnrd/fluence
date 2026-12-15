@@ -2,7 +2,7 @@ import Testing
 
 @testable import FluenceCore
 
-/// FLU-128: the line under « Privé / Précis » says where the voice and the text really go.
+/// FLU-128 / FLU-150: the line under « Rapide / Précis / Cloud » says where the voice and the text really go.
 struct TranscriptionRouteTests {
     private func line(
         local: ComparedEngine = .parakeet, cloud: CloudProvider? = nil, hasKey: Bool = false,
@@ -16,6 +16,7 @@ struct TranscriptionRouteTests {
     @Test func privateNamesTheLocalEngine() {
         #expect(line() == "Votre voix → Parakeet sur ce Mac · Correction sur ce Mac")
         #expect(line(local: .apple) == "Votre voix → Apple sur ce Mac · Correction sur ce Mac")
+        #expect(line(local: .cohere) == "Votre voix → Cohere sur ce Mac · Correction sur ce Mac")
     }
 
     @Test func preciseWithKeyNamesTheProviderAndTheFallback() {
@@ -43,7 +44,7 @@ struct TranscriptionRouteTests {
         #expect(line(cloud: .elevenLabs, hasKey: true, compareMode: true) == "Votre voix → Mode comparaison · Correction sur ce Mac")
     }
 
-    /// FLU-140: the Précis card's amber line and « Secours » follow what is really sent.
+    /// FLU-140: the Cloud card's amber line and « Secours » follow what is really sent.
     @Test func audioIsSentOnlyWithAKeyAndOutsideCompareMode() {
         #expect(TranscriptionRoute.sentTo(cloud: .elevenLabs, hasKey: true, compareMode: false) == .elevenLabs)
         #expect(TranscriptionRoute.sentTo(cloud: .elevenLabs, hasKey: true, compareMode: true) == nil)

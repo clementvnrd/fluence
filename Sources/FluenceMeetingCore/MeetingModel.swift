@@ -193,8 +193,8 @@ public struct Meeting: Codable, Sendable, Identifiable {
     /// Speech the engine could not transcribe yet (FLU-54), tried again from the audio,
     /// which is kept meanwhile. `nil` when nothing is missing, and in meetings saved before.
     public var untranscribed: [UntranscribedSpan]?
-    /// FLU-132: recorded in Précis, so its call may be transcribed by the cloud; set when the
-    /// recording starts, never later. `false` in Privé, `nil` in meetings saved before.
+    /// FLU-132: recorded in Cloud, so its call may be transcribed by the cloud; set when the
+    /// recording starts, never later. `false` in Rapide or Précis (FLU-150), `nil` in meetings saved before.
     public var cloudAllowed: Bool?
     /// What the call window showed, saved with the meeting so that a recovery at a later
     /// launch caps and names the voices as the end of the meeting would have (A3-9).

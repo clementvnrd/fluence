@@ -5,7 +5,7 @@ import Foundation
 /// Recording a private conversation without consent is an offence in France (Code pénal
 /// art. 226-1) and needs a lawful basis under the GDPR; telling people, and offering to stop,
 /// is the minimum. The wording is plain on purpose: it says what happens (notes, locally),
-/// what does not (nothing goes online), and how to object. In Précis (`cloud`, FLU-132) the
+/// what does not (nothing goes online), and how to object. In Cloud (`cloud`, FLU-132) the
 /// call's voices are transcribed by ElevenLabs after the call, and the notice says so.
 public enum ConsentNotice {
     public static func text(_ language: NotesLanguage, cloud: Bool = false) -> String {

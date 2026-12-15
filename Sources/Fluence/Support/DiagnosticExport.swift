@@ -89,6 +89,7 @@ enum DiagnosticExport {
         let notetaker = NotetakerSettings.shared
         let values: [(String, String)] = [
             ("engine", settings.activeEngine.rawValue),
+            ("transcriptionMode", settings.transcriptionMode.rawValue),
             ("compareMode", flag(settings.compareMode)),
             // The mode only: the key never leaves the Keychain.
             ("cloudProvider", settings.cloudProvider?.rawValue ?? "none"),
