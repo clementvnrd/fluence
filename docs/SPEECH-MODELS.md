@@ -368,3 +368,49 @@ On the far end of the 2026-12-01 call, number recall goes from 62.1 to 86.2 % (d
 84.2 %). It gains 12 reference words and loses 1 (a « zéro » the reference kept as a word: +0.04
 pt on that one channel, whose group still goes down). No compound number occurred in these
 meetings, so the compound, decimal and percentage rules are pinned by the vectors only.
+
+## Cohere Transcribe 2 Nano as « Précis » (FLU-150)
+
+Clément's decision of 2026-12-15: three modes, **Rapide** (Parakeet Ultra, the default),
+**Précis** (Cohere Transcribe 2 Nano, 450 M parameters, Apache-2.0, on this Mac, dictation and
+meetings) and **Cloud** (ElevenLabs, the former « Précis »). Cohere 2 Nano is a different model
+from the 03-2026 one above: it runs through FluidAudio's `CoherePipeline` (0.18.7, Core ML q8
+build `FluidInference/cohere-transcribe-2.0-nano-coreml`, Neural Engine, 569 MB), language
+detected (`language: nil`; forcing French looped once on a webcam clip). Bench of 2026-12-15
+(`models-1215`, MacBook Air M2), re-run at FLU-150 through the same runtime:
+
+| Engine | fleurs | fleurs-webcam | tech | tech-webcam | franglais | franglais-webcam |
+|---|---:|---:|---:|---:|---:|---:|
+| Parakeet Ultra | 6.7 % | 9.2 % | 9.7 % | 11.5 % | 20.7 % | 33.9 % |
+| Cohere 2 Nano, verbatim | **5.0 %** | **7.2 %** | **7.1 %** | **9.7 %** | **17.6 %** | 29.4 % |
+| Cohere 2 Nano, clean | 5.0 % | 7.2 % | 7.1 % | 9.7 % | 17.6 % | **29.2 %** |
+
+English work words (franglais recall): 57 % / 42 % through the webcam, Parakeet 50 % / 30 %.
+Non-speech: text on 3 of 42 noise clips (Parakeet 2). No repetition loop. ~0.3 s for a 5–15 s
+dictation (Parakeet ~0.1 s), 1.4 s for 44 s; the first load compiles for ~25 s, once per install,
+done in the background when Précis is chosen.
+
+**Fillers: verbatim for dictation, clean for meetings.** Verbatim writes the « euh » people say.
+On a meeting it is the main reason Cohere's raw WER looked worse than Parakeet's; Cohere's
+`clean` mode removes them without losing content (same three meetings as `models-1215`;
+reference = Wispr's refined transcript; fair = fillers removed on both sides):
+
+| Meeting group | Parakeet raw / fair | Cohere verbatim raw / fair | **Cohere clean** raw / fair | content words lost P / Cv / Cc |
+|---|---:|---:|---:|---:|
+| Room (2 meetings, 13 126 words) | 22.24 / 21.11 | 23.08 / 19.48 | **20.55 / 19.47** | 23.2 / 19.7 / 19.8 % |
+| Call, your mic (863 words) | 16.45 / 14.02 | 19.24 / 12.84 | **14.48 / 12.49** | 7.6 / 5.6 / 5.3 % |
+| Call, the others (4 307 words) | 11.75 / 10.24 | 14.51 / 10.14 | **11.59** / 10.43 | 9.3 / 8.9 / 9.4 % |
+
+« euh » written on the call's far end: reference 29, Parakeet 0, Cohere verbatim 128, clean 0
+(in the 12-15 room: 65 / 13 / 115 / 0). On dictation the modes are equal on read speech (table above)
+and on FLU-124's spontaneous set (WER against the intended text 30.4 % verbatim, 29.5 % clean,
+Parakeet 32.0 %; fillers written 29 / 22 / 28; the 4 intended repetitions kept by both), and
+Léger already removes « euh »: dictation stays verbatim, like Parakeet's output at « Aucun ».
+
+**Uncertain words (FLU-151).** FluidAudio 0.18.7 reports a confidence of 0 for every Cohere word
+(8 171 dictation words, 6 272 meeting words measured), so Parakeet's « < 0.40 » rule would grey
+every word and no Cohere threshold can be calibrated: Cohere's words are never flagged.
+
+A meeting recorded in Précis transcribes each cut with Cohere; Parakeet takes over the rest of
+the channel when Cohere is not on disk or fails (said in the log), and retries of failed cuts
+run on Parakeet. No field records which engine wrote a meeting.
