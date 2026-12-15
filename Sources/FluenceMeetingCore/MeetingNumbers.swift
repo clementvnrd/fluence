@@ -10,13 +10,13 @@ import Foundation
 ///   unless a unit follows (« les deux », « deux fois », « mille fois » stay);
 /// - ordinals, « euros » and the « heures » of a time stay words;
 /// - a hyphenated word converts whole or not at all (« deux-trois jours » stays).
-/// The contract is `Tests/FluenceMeetingCoreTests/meeting-number-vectors.json`. Meetings only:
-/// dictation never goes through it. Running it twice changes nothing.
+/// The contract is `Tests/FluenceMeetingCoreTests/meeting-number-vectors.json`. Running it twice changes
+/// nothing. Dictation (Léger, FLU-158) passes `dictation: true` for its own, stricter small-number rule.
 public enum MeetingNumbers {
     /// The segment's text, numbers as digits. Returned unchanged when it holds no number to write.
-    public static func text(_ text: String) -> String {
+    public static func text(_ text: String, dictation: Bool = false) -> String {
         let tokens = text.split(separator: " ").map(String.init)
-        let pieces = convert(tokens)
+        let pieces = convert(tokens, dictation: dictation)
         guard pieces.count != tokens.count || zip(pieces, tokens).contains(where: { $0.text != $1 }) else { return text }
         return pieces.map(\.text).joined(separator: " ")
     }
@@ -32,12 +32,12 @@ public enum MeetingNumbers {
     }
 
     /// The tokens with each number rewritten, and the input tokens each output token covers.
-    static func convert(_ tokens: [String]) -> [(text: String, range: Range<Int>)] {
+    static func convert(_ tokens: [String], dictation: Bool = false) -> [(text: String, range: Range<Int>)] {
         let parts = tokens.map(Token.init)
         var out: [(text: String, range: Range<Int>)] = []
         var index = 0
         while index < parts.count {
-            if let number = number(parts, at: index) {
+            if let number = number(parts, at: index, dictation: dictation) {
                 out.append((number.text, index..<number.end))
                 index = number.end
             } else {
@@ -53,6 +53,8 @@ public enum MeetingNumbers {
         let lead: String
         let trail: String
         let words: [String]
+        /// « la guerre de Trente Ans »: a capital mid-sentence makes the number part of a name.
+        let capitalized: Bool
         var core: String { words.joined(separator: "-") }
 
         init(_ raw: String) {
@@ -61,6 +63,7 @@ public enum MeetingNumbers {
             let trail = String(rest.reversed().prefix(while: { ".,;:!?…»)\"”]".contains($0) }).reversed())
             self.lead = String(lead)
             self.trail = trail
+            capitalized = rest.first?.isUppercase == true
             // NFC: an accented word from macOS can come decomposed (AGENTS.md).
             words = rest.dropLast(trail.count).precomposedStringWithCanonicalMapping.lowercased()
                 .split(separator: "-", omittingEmptySubsequences: false).map(String.init)
@@ -70,8 +73,38 @@ public enum MeetingNumbers {
     private static let space = "\u{00A0}"
     private static let unitWords: Set<String> = ["%", "heure", "heures", "h", "euro", "euros", "€"]
 
+    // Dictation (FLU-158): from 10 up a number is digits; 2–9, « cent » and « mille » only before a unit, a month or
+    // a tech count noun (« 3 PR », « 5 Go », « le 2 avril ») or right after one of `numbered` (« version 3 »).
+    private static let dictationSmall: Set<String> = ["deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "cent", "cents", "mille"]
+    private static let dictationUnits = unitWords.union([
+        "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+        "pr", "prs", "mr", "bug", "bugs", "commit", "commits", "test", "tests", "ticket", "tickets", "issue", "issues",
+        "fichier", "fichiers", "branche", "branches", "build", "builds", "release", "releases", "crash", "crashs",
+        "warning", "warnings", "sprint", "sprints", "serveur", "serveurs", "cœurs", "coeurs", "cores", "threads", "onglets",
+        "go", "mo", "ko", "to", "gb", "mb", "ms", "km", "kg", "px", "pixels", "hz", "mhz", "ghz", "dollars", "$",
+    ])
+    private static let numbered: Set<String> = [
+        "version", "numéro", "page", "étape", "chapitre", "ios", "macos", "swift", "python", "xcode", "node", "iphone",
+        "android", "java", "php", "ubuntu", "windows", "gpt", "opus", "sonnet", "gemini",
+    ]
+    /// « un » is a number only after these: « version 1 », « étape 1 », not « une PR un peu longue ».
+    private static let numberedOne: Set<String> = ["version", "numéro", "page", "étape", "chapitre"]
+    /// « les deux branches » is « both branches »; « trente-six chandelles » an idiom.
+    private static let determinersBefore: Set<String> = ["les", "ces", "mes", "tes", "ses", "nos", "vos", "leurs"]
+    private static let idiomsAfter: Set<String> = ["chandelles"]
+
     /// The number starting at `start` and the index after its last token, or nil to leave it.
-    private static func number(_ parts: [Token], at start: Int) -> (text: String, end: Int)? {
+    private static func number(_ parts: [Token], at start: Int, dictation: Bool = false) -> (text: String, end: Int)? {
+        if dictation, parts[start].capitalized, start > 0, !parts[start - 1].trail.contains(where: { ".!?…".contains($0) }) {
+            return nil
+        }
+        // A phone number opens with « zéro » and a digit: « zéro six douze… » → « 06 12… ».
+        if dictation, parts[start].lead.isEmpty, parts[start].trail.isEmpty, parts[start].core == "zéro",
+           start + 2 < parts.count, parts[start + 1].lead.isEmpty, parts[start + 1].trail.isEmpty,
+           let digit = units[parts[start + 1].core], (1...9).contains(digit),
+           Self.integer(parts, at: start + 2) != nil || isDigits(parts[start + 2]) {
+            return ("0\(digit)", start + 2)
+        }
         let integer = Self.integer(parts, at: start)
         var text: String
         var end: Int
@@ -90,6 +123,13 @@ public enum MeetingNumbers {
             end = fraction.end
             marked = true
         }
+        // « zéro point quatre » → 0.4: a version in a dictation. « un point » is « a point ».
+        while dictation, spoken != ["un"], spoken != ["une"], follows(parts, end, "point"), parts[end].trail.isEmpty,
+              let fraction = fraction(parts, at: end + 1) {
+            text += "." + fraction.digits
+            end = fraction.end
+            marked = true
+        }
         // « cinquante pour cent » → 50 %.
         if follows(parts, end, "pour"), end + 1 < parts.count, parts[end + 1].lead.isEmpty, parts[end + 1].core == "cent" {
             text += space + "%"
@@ -102,12 +142,19 @@ public enum MeetingNumbers {
         }
         if !marked {
             guard !spoken.isEmpty else { return nil } // digits as written
+            let previous = start > 0 && parts[start - 1].trail.isEmpty
+                ? parts[start - 1].core.split(whereSeparator: { $0 == "'" || $0 == "’" }).last.map(String.init) : nil
+            let next = end < parts.count && parts[end - 1].trail.isEmpty && parts[end].lead.isEmpty ? parts[end].core : nil
+            // « un cent » is a coin: French says « cent » for 100.
+            if dictation, (next.map(idiomsAfter.contains) == true || spoken == ["un", "cent"]) { return nil }
             if spoken.count == 1 {
                 let word = spoken[0]
-                if word == "un" || word == "une" { return nil }
-                if ["deux", "trois", "neuf", "cent", "cents", "mille"].contains(word) {
-                    guard parts[end - 1].trail.isEmpty, end < parts.count, parts[end].lead.isEmpty,
-                          unitWords.contains(parts[end].core) else { return nil }
+                let afterNumbered = dictation && next != "fois" && previous.map(numbered.contains) == true
+                if word == "une" || word == "un" && !(afterNumbered && numberedOne.contains(previous!)) { return nil }
+                if dictation, word == "zéro", !afterNumbered { return nil }
+                if !afterNumbered, dictation ? dictationSmall.contains(word) : ["deux", "trois", "neuf", "cent", "cents", "mille"].contains(word) {
+                    guard let next, (dictation ? dictationUnits : unitWords).contains(next),
+                          !(dictation && previous.map(determinersBefore.contains) == true) else { return nil }
                 }
             }
         }

@@ -95,7 +95,8 @@ struct FrenchRuleTests {
     }
 
     @Test func duCoupOnlyWhenItIsAFiller() {
-        #expect(clean("on part, du coup, à huit heures") == "On part, à huit heures.")
+        // « huit heures » is a time: digits at Léger (FLU-158 LOT F).
+        #expect(clean("on part, du coup, à huit heures") == "On part, à 8 heures.")
         #expect(clean("on y va du coup") == "On y va.")
         #expect(clean("du coup on y va") == "Du coup on y va.")
     }
