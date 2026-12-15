@@ -132,6 +132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // FLU-158: Parakeet is always installed. A missing model (new install, or never fetched)
         // downloads now, in the background; Apple takes the dictations until it is whole.
         ParakeetDownload.shared.start()
+        // FLU-150: Précis was chosen and its model is missing (deleted, or cut short): fetch it again.
+        if Settings.shared.transcriptionMode == .precis { CohereDownload.shared.start() }
 
         #if !FLUENCE_WITHOUT_WISPR
         // Each `make install` relaunches the app and its windows are lost; without this the

@@ -487,7 +487,7 @@ final class MeetingController {
                 self.fail("La réunion n'a pas pu être enregistrée. Son audio est gardé sur ce Mac ; Fluence réessaiera au prochain lancement.")
             case .transcriptionPending where canTell:
                 self.fail(TranscriptionRetry.notice)
-            // FLU-147: a Précis meeting transcribed on the Mac says so once, and why.
+            // FLU-147: a Cloud meeting transcribed on the Mac says so once, and why.
             case .done where canTell:
                 if let cloudFallback {
                     self.fail(CloudFallback.notice(cloudFallback, local: "réunion transcrite sur ce Mac"))

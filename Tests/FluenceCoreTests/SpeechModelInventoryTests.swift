@@ -33,9 +33,15 @@ struct SpeechModelInventoryTests {
         #expect(models[1].subtitle == "3,7\(nbsp)Go · inutilisé")
     }
 
-    /// Dictation and meetings both run on Parakeet Ultra: never deletable.
-    @Test func onlyParakeetUltraIsUsed() {
-        #expect(SpeechModel.allCases.filter(\.isUsed) == [.parakeetUltra])
+    /// Parakeet Ultra runs dictation, meetings and every fallback: never deletable. Cohere Nano
+    /// only while Précis is the mode (FLU-150).
+    @Test func parakeetUltraAlwaysCohereNanoInPrecise() {
+        #expect(SpeechModel.allCases.filter { $0.isUsed(precise: false) } == [.parakeetUltra])
+        #expect(SpeechModel.allCases.filter { $0.isUsed(precise: true) } == [.parakeetUltra, .cohereNano])
+        let sizes: [SpeechModel: Int64] = [.parakeetUltra: 1, .cohereNano: 2]
+        #expect(SpeechModelInventory.installed(sizes: sizes, precise: false).filter(\.canDelete).map(\.model) == [.cohereNano])
+        #expect(SpeechModelInventory.installed(sizes: sizes, precise: true).allSatisfy { !$0.canDelete })
+        #expect(SpeechModel.cohereNano.displayName == "Cohere Transcribe 2 Nano")
     }
 
     /// FLU-158: Whisper, Cohere and the vocabulary model left on disk by an older version are
@@ -44,7 +50,7 @@ struct SpeechModelInventoryTests {
         let models = SpeechModelInventory.installed(sizes: [.whisper: 10, .cohere: 20, .parakeetVocabulary: 5, .parakeetUltra: 1])
         #expect(models.map(\.model) == [.parakeetUltra, .cohere, .whisper, .parakeetVocabulary])
         #expect(models.dropFirst().allSatisfy { $0.canDelete && $0.subtitle.hasSuffix("inutilisé") })
-        #expect(SpeechModel.cohere.displayName == "Cohere Transcribe")
+        #expect(SpeechModel.cohere.displayName == "Cohere Transcribe (ancien)")
         #expect(SpeechModel.whisper.displayName == "Whisper")
     }
 

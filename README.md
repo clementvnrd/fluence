@@ -69,7 +69,7 @@ least two keys (a modifier and a key, or two modifiers).
 
 Space and Esc are only swallowed while they act on a dictation; otherwise they reach the app
 as usual. Command Mode rewrites with Apple Intelligence on this Mac, never in the cloud (in
-Précis mode the spoken instruction itself is transcribed by ElevenLabs, like any dictation). It
+Cloud mode the spoken instruction itself is transcribed by ElevenLabs, like any dictation). It
 refuses password fields, and replaces nothing if the selection changed while it worked. Its
 shortcut and the ⌃⌘V / ⌃⌘C pair are in Réglages ▸ Dictée, whose « Gestes » row lists every gesture.
 
@@ -131,8 +131,8 @@ on/off switch migrates once to None / Light. *Formatage code & terminaux* (on by
 amend" → `--amend`, "accolade ouvrante" → `{`) and drops the final full stop of a one-line
 command, in editors and terminals.
 
-**Languages.** No language to choose (FLU-158): Parakeet v3 and Précis detect it among the 25
-European languages, Apple's engine, while it stands in, listens in the Mac's language, and
+**Languages.** No language to choose (FLU-158): Parakeet and Cloud detect it among the 25
+European languages, Cohere (Précis) among its 14, Apple's engine, while it stands in, listens in the Mac's language, and
 cleanup detects each dictation's language. English and French have their own fillers,
 spoken punctuation; French also gets its typography (non-breaking
 space before `; : ! ?` and inside « »). Fillers that are also words — "ben", "genre", "du
@@ -189,14 +189,14 @@ dictionary with developer vocabulary and franglais. *Apprendre les termes fréqu
 Network — every outgoing connection, and nothing else:
 
 * **Speech models, once**, from Hugging Face: Parakeet (downloaded at launch whenever it is
-  missing, FLU-158) and the meeting models (voice activity, speaker separation) at the first meeting. Apple's
+  missing, FLU-158), Cohere Transcribe 2 Nano (569 MB, when « Précis » is chosen, FLU-150) and the meeting models (voice activity, speaker separation) at the first meeting. Apple's
   French speech asset is downloaded by macOS itself.
 * **Updates** (every build except a test copy or `FEED_URL=`, FLU-26): the feed baked into the app (`SUFeedURL`) is read
   at launch and once a day, then the new version's archive is downloaded. No system profile is
   sent (`SUEnableSystemProfiling` off); like any HTTP request it carries a User-Agent with the
   app and Sparkle versions. Réglages › À propos turns it off. See `docs/RELEASING.md`.
-* **Cloud engine, only in Précis mode** (Réglages › Transcription › Précis; Privé is the
-  default, FLU-113): each dictation's audio (Command Mode instructions included) and the
+* **Cloud engine, only in Cloud mode** (Réglages › Transcription › Cloud; Rapide is the
+  default, FLU-113, FLU-150): each dictation's audio (Command Mode instructions included) and the
   dictionary's terms (at most 100) go to `api.elevenlabs.io` (Scribe v3) with your own key,
   kept in the Keychain. ElevenLabs may keep what it receives under its own terms: the request does
   not ask for zero retention, which ElevenLabs reserves for enterprise accounts. Cleanup stays on
@@ -290,29 +290,30 @@ Sources/
 
 ## Speech engines
 
-| | Parakeet Ultra (FluidAudio) | Apple SpeechTranscriber |
-|---|---|---|
-| Role | the engine, for dictation and meetings | stand-in until Parakeet is downloaded, and the retry when Parakeet fails |
-| Dependency | SwiftPM | none (macOS 26) |
-| Model download | ~600 MB, once, started at launch when missing | OS-managed |
-| French, words wrong (FLU-24 bench, M2) | **6.7 % / 11.5 %**, 100× real time | 7.6 % clean, 24 % tech words via webcam |
-| Live text while speaking | no (on release) | yes |
-| Languages | 25 European, auto-detected | the Mac's language |
-| Dictionary biasing | none (CTC rescoring measured worse, removed in FLU-158) | yes (`contextualStrings`) |
+| | Parakeet Ultra (FluidAudio) | Cohere Transcribe 2 Nano (FluidAudio) | Apple SpeechTranscriber |
+|---|---|---|---|
+| Role | « Rapide » (default) and under « Cloud », dictation and meetings; every fallback | « Précis », dictation and meetings | stand-in until Parakeet is downloaded, and the retry when Parakeet fails |
+| Dependency | SwiftPM | SwiftPM (same package) | none (macOS 26) |
+| Model download | ~600 MB, once, started at launch when missing | 569 MB, when Précis is chosen | OS-managed |
+| French, words wrong (FLU-24 bench, M2) | **6.7 % / 11.5 %**, ~0.1 s a dictation | **5.0 % / 9.7 %**, ~0.3 s a dictation | 7.6 % clean, 24 % tech words via webcam |
+| Live text while speaking | no (on release) | no (on release) | yes |
+| Languages | 25 European, auto-detected | 14, auto-detected | the Mac's language |
+| Dictionary biasing | none (CTC rescoring measured worse, removed in FLU-158) | none | yes (`contextualStrings`) |
 
-> Whisper, Cohere et Apple (comme choix) : retirés de l'app le 2026-12-10 (FLU-158), décision de
-> Clément : Parakeet et Précis seulement.
+> Trois modes (FLU-150, décision de Clément du 2026-12-15) : Rapide = Parakeet, Précis = Cohere
+> Transcribe 2 Nano en local, Cloud = ElevenLabs. Whisper et Apple (comme choix) restent retirés (FLU-158).
 
-Parakeet is the only local engine offered (FLU-158, Clément's decision of 2026-12-10); the
-other choice is **Précis**, the opt-in cloud engine (ElevenLabs), with Parakeet as its
-fallback. Whisper and Cohere Transcribe were removed from the app; models of theirs left on a
-Mac are listed in Réglages ▸ Transcription ▸ Avancé ▸ *Modèles sur ce Mac* as unused, deleted
+Réglages ▸ Transcription offers three modes: **Rapide** (Parakeet, the default), **Précis**
+(Cohere Transcribe 2 Nano, on this Mac: fewer errors, about three times slower; Parakeet
+dictates until its model is downloaded, and takes over a meeting if Cohere fails) and
+**Cloud**, the opt-in cloud engine (ElevenLabs), with Parakeet as its fallback. Whisper and the
+first Cohere Transcribe (MLX) were removed from the app; models of theirs left on a Mac are listed in Réglages ▸ Transcription ▸ Avancé ▸ *Modèles sur ce Mac* as unused, deleted
 only on a click. `docs/SPEECH-MODELS.md` keeps the bench and the verdict on every model
 measured. The microphone is chosen in Réglages ▸ Dictée (any input, without changing the
 Mac's default).
 
-**Compare mode** (developer builds only: `make install`, not `make release`) runs Apple and
-Parakeet on one recording and shows them side by side — and types nothing. If Wispr Flow is
+**Compare mode** (developer builds only: `make install`, not `make release`) runs Apple,
+Parakeet and Cohere (each once on disk) on one recording and shows them side by side — and types nothing. If Wispr Flow is
 installed and its key was held for the same utterance, its result (read-only from its local
 database) joins the comparison.
 

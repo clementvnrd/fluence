@@ -48,7 +48,7 @@ struct ComparisonWindow: View {
 
     /// The engines the next comparison runs: only those already on disk (FLU-48).
     private var comparedEngines: [ComparedEngine] {
-        ComparisonPlan.engines(parakeetOnDisk: parakeetOnDisk)
+        ComparisonPlan.engines(parakeetOnDisk: parakeetOnDisk, cohereOnDisk: CohereModels.isDownloaded)
     }
 
     private var header: some View {

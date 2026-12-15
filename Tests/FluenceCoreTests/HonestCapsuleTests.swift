@@ -318,5 +318,9 @@ struct DictationRetryTests {
         #expect(DictationRetry.otherEngine(than: .parakeet, parakeetReady: true) == .apple)
         #expect(DictationRetry.otherEngine(than: .apple, parakeetReady: true) == .parakeet)
         #expect(DictationRetry.otherEngine(than: .apple, parakeetReady: false) == .apple)
+        // FLU-150: a failed Cohere goes to Parakeet, else Apple.
+        #expect(DictationRetry.otherEngine(than: .cohere, parakeetReady: true) == .parakeet)
+        #expect(DictationRetry.otherEngine(than: .cohere, parakeetReady: false) == .apple)
+        #expect(DictationRetry.automatic(after: .didNotStart, engine: .cohere, attempts: 0, parakeetReady: true) == .parakeet)
     }
 }

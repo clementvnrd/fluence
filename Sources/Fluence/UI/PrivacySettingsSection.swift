@@ -149,7 +149,7 @@ struct PrivacySettingsSection: View {
         }
     }
 
-    /// FLU-134: in Précis the voice leaves the Mac, and the card says so.
+    /// FLU-134: in Cloud the voice leaves the Mac, and the card says so.
     private var summaryCard: some View {
         let sent = settings.anyCloud
         return HStack(alignment: .top, spacing: DS.Space.roomy) {

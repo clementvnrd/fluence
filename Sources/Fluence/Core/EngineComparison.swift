@@ -5,7 +5,7 @@ import Foundation
 
 /// What one engine produced for a compared recording.
 struct ComparisonResult: Sendable {
-    /// "Apple", "Parakeet", or "Wispr Flow" (set by `WisprReader`).
+    /// "Apple", "Parakeet", "Cohere", or "Wispr Flow" (set by `WisprReader`).
     let engine: String
     /// Trimmed transcript; on failure, a short French message (the engine's own error text,
     /// often English, goes to the log only).
@@ -26,7 +26,7 @@ enum EngineComparison {
     /// The engines a comparison runs now: Apple, plus Parakeet when its model is already
     /// downloaded (`ComparisonPlan`). Never a download behind the user's back.
     static func plannedEngines() -> [ComparedEngine] {
-        ComparisonPlan.engines(parakeetOnDisk: ParakeetModels.isDownloaded)
+        ComparisonPlan.engines(parakeetOnDisk: ParakeetModels.isDownloaded, cohereOnDisk: CohereModels.isDownloaded)
     }
 
     /// One engine at a time, never several at once: they would fight over the Neural Engine
@@ -47,6 +47,9 @@ enum EngineComparison {
                 // Checked again at the last moment: `start()` would download a missing model.
                 guard ParakeetModels.isDownloaded else { continue }
                 result = await measure(kind.displayName, engine: ParakeetEngine(), chunks: chunks)
+            case .cohere:
+                guard CohereModels.isDownloaded else { continue }
+                result = await measure(kind.displayName, engine: CohereEngine(), chunks: chunks)
             }
             results.append(result)
             await onResult(result)

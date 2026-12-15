@@ -34,7 +34,7 @@ struct ThirdPartyNoticesTests {
 
     @Test func theModelsFluenceDownloadsAreCredited() throws {
         let notices = try String(contentsOf: Self.root.appendingPathComponent("Resources/THIRD-PARTY-NOTICES.txt"), encoding: .utf8)
-        for model in ["parakeet-ultra-coreml", "parakeet-tdt-0.6b-v3-coreml",
+        for model in ["parakeet-ultra-coreml", "parakeet-tdt-0.6b-v3-coreml", "cohere-transcribe-2.0-nano-coreml",
                       "speaker-diarization-coreml", "silero-vad-coreml"] {
             #expect(notices.contains(model), "\(model) is downloaded by Fluence and must be credited")
         }

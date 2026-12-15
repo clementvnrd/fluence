@@ -1,4 +1,4 @@
-/// FLU-128: the line under « Privé / Précis » in Réglages › Transcription, in plain words and
+/// FLU-128: the line under « Rapide / Précis / Cloud » in Réglages › Transcription, in plain words and
 /// from the real state: where the voice goes, where the text is corrected, what takes over.
 public enum TranscriptionRoute {
     public enum Step: Equatable, Sendable { case voice, missingKey, correction, fallback }
@@ -38,12 +38,12 @@ public enum TranscriptionRoute {
     }
 
     /// Where the voice really goes: the cloud only with its key, and never in compare mode.
-    /// The Précis card, its amber line and « Secours » all read it (FLU-140).
+    /// The Cloud card, its amber line and « Secours » all read it (FLU-140).
     public static func sentTo(cloud: CloudProvider?, hasKey: Bool, compareMode: Bool) -> CloudProvider? {
         hasKey && !compareMode ? cloud : nil
     }
 
-    /// What leaves the Mac in Précis, in one line (FLU-134).
+    /// What leaves the Mac in Cloud, in one line (FLU-134).
     public static func sentNote(_ provider: CloudProvider) -> String {
         "L'audio de vos dictées et de vos appels et les mots du dictionnaire sont envoyés à \(provider.displayName)."
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// FLU-132: one channel of a finished meeting transcribed by ElevenLabs Scribe (Précis mode),
+/// FLU-132: one channel of a finished meeting transcribed by ElevenLabs Scribe (Cloud mode),
 /// turned into what the local pipeline produces: segments cut where `UtteranceSegmenter`
 /// would cut them (a pause, the length cap) and, on the diarized system channel, one
 /// `SpeakerTurn` per segment. Attribution (`SpeakerAssignment`), consolidation, echo dedupe

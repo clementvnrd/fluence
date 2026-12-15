@@ -1,12 +1,14 @@
 import FluenceCore
 import SwiftUI
 
-/// FLU-128 (mock-up B): the two modes at the top of Réglages › Transcription, and one line
-/// saying where the voice and the text really go. « Précis » is the opt-in cloud engine
-/// (FLU-113): ElevenLabs with the user's key pasted once into the Keychain, the local engine
-/// as fallback. What leaves the Mac is said in one amber line, never only behind the ⓘ.
+/// FLU-128 (mock-up B), FLU-150: the three modes at the top of Réglages › Transcription, and
+/// one line saying where the voice and the text really go. « Rapide » is Parakeet, « Précis »
+/// Cohere Transcribe 2 Nano, both on this Mac; « Cloud » is the opt-in cloud engine (FLU-113):
+/// ElevenLabs with the user's key pasted once into the Keychain, Parakeet as fallback. What
+/// leaves the Mac is said in one amber line, never only behind the ⓘ.
 struct TranscriptionModeCards: View {
     @State private var settings = Settings.shared
+    @State private var cohere = CohereDownload.shared
     /// Bumped when the key is saved or removed: the Keychain is not observable.
     @State private var keyChanged = 0
 
@@ -17,15 +19,24 @@ struct TranscriptionModeCards: View {
         let hasKey = CloudKeys.shared.has(Self.precise)
         let sent = TranscriptionRoute.sentTo(cloud: settings.cloudProvider, hasKey: hasKey, compareMode: settings.compareMode)
         let paused = settings.compareMode && settings.cloudProvider != nil
+        let mode = settings.transcriptionMode
+        // Three cards share the width: a detail may take two lines, and every card the same height.
         HStack(spacing: DS.Space.base) {
-            ModeCard(systemImage: "lock.shield", title: "Privé", detail: "Tout reste sur ce Mac", isSelected: settings.cloudProvider == nil) {
-                settings.cloudProvider = nil
+            ModeCard(systemImage: "hare", title: "Rapide", detail: "Sur ce Mac", isSelected: mode == .rapide) {
+                settings.transcriptionMode = .rapide
             }
-            // Without a key Précis could only fall back to the local engine: it cannot be chosen.
-            ModeCard(systemImage: "scope", title: "Précis", detail: paused ? "En pause : mode comparaison" : hasKey ? "La voix part chez \(Self.precise.displayName)" : "Clé requise", isSelected: settings.cloudProvider != nil, isEnabled: hasKey) {
-                settings.cloudProvider = Self.precise
+            ModeCard(systemImage: "scope", title: "Précis", detail: preciseDetail, isSelected: mode == .precis) {
+                settings.transcriptionMode = .precis
+                // Fetched on demand, then loaded in the background (~25 s the first time).
+                cohere.start()
+                settings.prewarmCurrentEngine()
+            }
+            // Without a key Cloud could only fall back to the local engine: it cannot be chosen.
+            ModeCard(systemImage: "cloud", title: "Cloud", detail: paused ? "En pause : mode comparaison" : hasKey ? "La voix part chez \(Self.precise.displayName)" : "Clé requise", isSelected: mode == .cloud, isEnabled: hasKey) {
+                settings.transcriptionMode = .cloud
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         RouteSummary(parts: TranscriptionRoute.summary(
             local: settings.activeEngine.compared,
             cloud: settings.cloudProvider,
@@ -33,20 +44,36 @@ struct TranscriptionModeCards: View {
             compareMode: settings.compareMode,
             cleanup: settings.cleanupLevel
         ))
-        // In both modes: a key pasted in Privé stays visible, and can be removed there.
+        // Précis dictates with Parakeet until Cohere is on disk (FLU-150).
+        if settings.isWaitingForCohere {
+            SectionCard {
+                ModelDownloadRow(download: cohere, standIn: "Parakeet")
+            }
+        }
+        // In every mode: a key pasted in Rapide stays visible, and can be removed there.
         SectionCard {
             CloudKeyRow(provider: Self.precise, changed: $keyChanged)
             if sent != nil {
                 RowNote(text: TranscriptionRoute.sentNote(Self.precise), color: DS.Color.amberText)
             } else if hasKey, settings.cloudProvider != nil {
-                // Compare mode pauses the cloud for dictation only; meetings recorded in Précis still go (FLU-132).
+                // Compare mode pauses the cloud for dictation only; meetings recorded in Cloud still go (FLU-132).
                 RowNote(text: "L'audio de vos appels est envoyé à \(Self.precise.displayName).", color: DS.Color.amberText)
             }
         }
     }
+
+    /// One short line: the model's state until it is on disk (the row below has the numbers),
+    /// then what Précis costs.
+    private var preciseDetail: String {
+        switch cohere.phase {
+        case .downloading: "Téléchargement…"
+        case .failed: "Téléchargement échoué"
+        case .idle: cohere.isReady ? "Sur ce Mac, plus lent" : "À télécharger"
+        }
+    }
 }
 
-/// One of the two modes: a big card, clicked to choose it.
+/// One of the three modes: a big card, clicked to choose it.
 private struct ModeCard: View {
     let systemImage: String
     let title: String
@@ -66,7 +93,8 @@ private struct ModeCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(DS.Font.bodyEmphasis).foregroundStyle(DS.Color.ink)
-                    Text(detail).font(.system(size: 11)).foregroundStyle(DS.Color.inkSecondary).lineLimit(1)
+                    Text(detail).font(.system(size: 11)).foregroundStyle(DS.Color.inkSecondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -75,7 +103,7 @@ private struct ModeCard: View {
                     .accessibilityHidden(true)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 shape
                     .fill(isSelected ? DS.Color.selection.opacity(0.55) : DS.Color.panel)
@@ -193,7 +221,8 @@ private struct CloudKeyRow: View {
     private func remove() {
         do {
             try CloudKeys.shared.remove(provider)
-            Settings.shared.cloudProvider = nil // Précis needs the key: back to Privé.
+            // Cloud needs the key: back to Rapide. Précis is local and stays.
+            if Settings.shared.transcriptionMode == .cloud { Settings.shared.transcriptionMode = .rapide }
             status = nil
             changed += 1
         } catch {

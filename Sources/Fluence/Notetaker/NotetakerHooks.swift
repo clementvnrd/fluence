@@ -9,7 +9,7 @@ import Foundation
 @MainActor
 enum NotetakerConsent {
     /// The notice in one language, or French then English when `language` is nil. `cloud`:
-    /// the recording meeting's mode; nil for a meeting not started yet, which follows Précis.
+    /// the recording meeting's mode; nil for a meeting not started yet, which follows Cloud.
     static func text(_ language: NotesLanguage?, cloud: Bool? = nil) -> String {
         let cloud = cloud ?? MeetingCloud.isOn
         return language.map { ConsentNotice.text($0, cloud: cloud) } ?? ConsentNotice.bilingual(cloud: cloud)

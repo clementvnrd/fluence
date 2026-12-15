@@ -7,7 +7,7 @@ let package = Package(
     dependencies: [
         // Parakeet on CoreML (FluidAudio), the dictation and meeting engine. Apple's speech
         // engine, its stand-in until the model is downloaded, needs no package at all.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.17.5"),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.7"),
         // In-app updates (FLU-26): checks the feed in Info.plist, verifies the EdDSA signature
         // and the code signature, installs on quit or on the user's click. A binary framework,
         // embedded in Contents/Frameworks by the Makefile.
