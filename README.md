@@ -207,6 +207,8 @@ Network — every outgoing connection, and nothing else:
   the dictionary's terms, to be transcribed and split by speaker (FLU-132); the notes are still
   written on the Mac. If that fails or takes too long, the meeting is transcribed on the Mac as
   before. A meeting recorded in the private mode is never sent, even if the mode changes later.
+  An audio or video file imported as a meeting (FLU-158) is never sent, in any mode: it is
+  transcribed on the Mac and read where it lies, never copied.
 
 Never sent otherwise: audio, transcripts, names, history, meeting notes.
 

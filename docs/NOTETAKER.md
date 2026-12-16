@@ -293,7 +293,7 @@ mode (Réglages › Transcription, `Settings.cloudProvider == .elevenLabs` and a
 - "Importer" in the meetings list, or files dropped on it, or pasted text. Formats (Clement,
   2026-10-07: "A + B"): text and Markdown (`Name: text`, `[mm:ss] Name: text`, Otter's
   `Name  0:15` header, Google Meet's time lines, `# Title`), WebVTT (Zoom `Name:` prefixes,
-  Teams `<v Name>` spans) and SubRip. Audio files are not imported.
+  Teams `<v Name>` spans) and SubRip. Audio and video files too (FLU-158, below).
 - Reading rules: `FluenceMeetingCore/TranscriptImport.swift`, contract
   `Tests/FluenceMeetingCoreTests/transcript-import-vectors.json`.
 - One confirmation per file: title (Markdown heading or file name), date (the file's), and
@@ -305,6 +305,21 @@ mode (Réglages › Transcription, `Settings.cloudProvider == .elevenLabs` and a
 - Saved like any meeting (`trigger = imported`, `importedFrom` = the file name), encrypted,
   then notes are written by the same queue as for a recorded meeting. Logs carry the format
   and counts only.
+- **Audio and video files (FLU-158).** m4a, mp3, wav, aiff, caf, flac, Ogg Opus (WhatsApp)
+  and the sound of mp4 / mov, as AVFoundation reads them; up to 4 h (`AudioImport.longest`).
+  `MeetingAudioImport` reads the file in place (security-scoped, never copied), decodes it to
+  16 kHz mono 16-bit in memory (~115 MB an hour), then runs the call channel's path: Silero
+  VAD, `UtteranceSegmenter` cuts, `ChannelPipeline.transcribe` per cut (hallucination guard,
+  dictionary, numbers), the finalizer's voices (`MeetingFinalizer.voices`: diarizer and
+  consolidation, no cap) and `SpeakerAssignment`. Engine: Cohere in Précis when on disk
+  (Parakeet takes over if it fails), Parakeet otherwise — Cloud included: an imported file is
+  never sent. Parakeet missing: a short line, no download. The voices reach the same draft
+  as « Intervenant n » for « Qui êtes-vous » and stay unnamed in the meeting; the words keep
+  their timings. No audio is kept with the meeting. Progress in the sheet, « Annuler » stops
+  the work and saves nothing.
+  Measured on this Mac (M-series, other builds running): 10 min of FLEURS clips in 8.4 s with
+  Parakeet (68× real time, rough WER 8.4 %) and 18.7 s with Cohere (31×, 11.2 %); 57 min with
+  Parakeet in 47 s (73×, peak 670 MB with the models). Diarization is ~3 s per 10 min.
 
 ### 2.7 Data protection
 - Per-meeting AES-256-GCM key, wrapped by a master key in the login Keychain; deleting a

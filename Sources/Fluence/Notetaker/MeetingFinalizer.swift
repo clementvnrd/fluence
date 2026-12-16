@@ -83,7 +83,6 @@ enum MeetingFinalizer {
         }
 
         var turns: [SpeakerTurn] = []
-        var rawEmbeddings: [String: [Float]] = [:]
         let cap = SpeakerConsolidation.speakerCap(roster: input.windowRoster, attendees: meeting.attendees.count)
         if let cloud {
             // No embeddings from the cloud: minor voices and the cap fold by time alone.
@@ -94,23 +93,7 @@ enum MeetingFinalizer {
                 (cap \(cap.map(String.init) ?? "none", privacy: .public))
                 """)
         } else if !system.isEmpty, let url = input.systemSpool, let key = input.key {
-            do {
-                let reader = try MeetingAudioSpoolReader(url: url, key: key)
-                if reader.sampleCount >= 2 * MeetingAudioFormat.sampleRate {
-                    (turns, rawEmbeddings) = try await diarize(reader, ceiling: SpeakerConsolidation.diarizerCeiling(cap: cap))
-                    let consolidated = SpeakerConsolidation.consolidate(turns: turns, embeddings: rawEmbeddings, cap: cap)
-                    Log.speech.info("""
-                        voices: \(Set(turns.map(\.speaker)).count, privacy: .public) from the diarizer, \
-                        \(Set(consolidated.turns.map(\.speaker)).count, privacy: .public) after consolidation \
-                        (cap \(cap.map(String.init) ?? "none", privacy: .public), \
-                        window list \(input.windowRoster.isComplete ? "complete" : "not trusted", privacy: .public))
-                        """)
-                    turns = consolidated.turns
-                }
-            } catch {
-                Log.speech.error("diarization failed, remote speech stays unattributed: \(error.localizedDescription, privacy: .public)")
-                Diagnostics.error("meeting.diarization", error)
-            }
+            turns = await voices(cap: cap, window: input.windowRoster) { try MeetingAudioSpoolReader(url: url, key: key) }
         }
 
         let attribution = SpeakerAssignment.attribute(
@@ -133,6 +116,32 @@ enum MeetingFinalizer {
         }
         meeting.speakers = speakers
         return Output(meeting: meeting, cloudFallback: cloudFallback)
+    }
+
+    /// Steps 1 and 1b on one channel's audio (or an imported file's, FLU-158): the consolidated
+    /// voices, none when it is under 2 s or the diarizer fails.
+    static func voices(
+        cap: Int?,
+        window: ParticipantRoster = ParticipantRoster(),
+        audio: () throws -> any AudioSampleSource
+    ) async -> [SpeakerTurn] {
+        do {
+            let reader = try audio()
+            guard reader.sampleCount >= 2 * MeetingAudioFormat.sampleRate else { return [] }
+            let (turns, rawEmbeddings) = try await diarize(reader, ceiling: SpeakerConsolidation.diarizerCeiling(cap: cap))
+            let consolidated = SpeakerConsolidation.consolidate(turns: turns, embeddings: rawEmbeddings, cap: cap)
+            Log.speech.info("""
+                voices: \(Set(turns.map(\.speaker)).count, privacy: .public) from the diarizer, \
+                \(Set(consolidated.turns.map(\.speaker)).count, privacy: .public) after consolidation \
+                (cap \(cap.map(String.init) ?? "none", privacy: .public), \
+                window list \(window.isComplete ? "complete" : "not trusted", privacy: .public))
+                """)
+            return consolidated.turns
+        } catch {
+            Log.speech.error("diarization failed, remote speech stays unattributed: \(error.localizedDescription, privacy: .public)")
+            Diagnostics.error("meeting.diarization", error)
+            return []
+        }
     }
 
     /// `S2` before `S10`.
@@ -189,7 +198,7 @@ enum MeetingFinalizer {
     }
 
     private static func diarize(
-        _ reader: MeetingAudioSpoolReader,
+        _ reader: any AudioSampleSource,
         ceiling: Int?
     ) async throws -> ([SpeakerTurn], [String: [Float]]) {
         var config = OfflineDiarizerConfig.default

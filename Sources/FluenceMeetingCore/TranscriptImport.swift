@@ -20,6 +20,8 @@ public struct ImportedTranscript: Sendable, Equatable {
         case webVTT = "vtt"
         case subRip = "srt"
         case text
+        /// Transcribed on this Mac from an audio or video file (FLU-158, `AudioImport`).
+        case audio
     }
 
     public struct Turn: Sendable, Equatable {
@@ -28,12 +30,15 @@ public struct ImportedTranscript: Sendable, Equatable {
         public var start: TimeInterval?
         public var end: TimeInterval?
         public var text: String
+        /// The engine's timed words, for a transcribed audio file (FLU-158).
+        public var words: [Word]
 
-        public init(speaker: String?, start: TimeInterval? = nil, end: TimeInterval? = nil, text: String) {
+        public init(speaker: String?, start: TimeInterval? = nil, end: TimeInterval? = nil, text: String, words: [Word] = []) {
             self.speaker = speaker
             self.start = start
             self.end = end
             self.text = text
+            self.words = words
         }
     }
 
@@ -360,6 +365,8 @@ public enum TranscriptImport {
     /// A finished meeting from a transcript. Named speakers keep their names (the user
     /// chose the file, so the names are theirs); `me` becomes the user; turns without a
     /// name share one unnamed speaker. Untimed turns follow each other at a speaking pace.
+    /// A transcribed audio file's « Intervenant n » are labels, not names: its voices stay
+    /// unnamed, as a recorded meeting's (FLU-158).
     public static func meeting(
         from transcript: ImportedTranscript,
         title: String,
@@ -370,13 +377,14 @@ public enum TranscriptImport {
         var ids: [String: String] = [:]
         var speakers: [Speaker] = []
         var next = 1
+        let named = transcript.format != .audio
         if let me, transcript.speakers.contains(me) {
             ids[me] = Speaker.meID
-            speakers.append(.me(named: me))
+            speakers.append(.me(named: named ? me : nil))
         }
         for name in transcript.speakers where ids[name] == nil {
             ids[name] = "S\(next)"
-            speakers.append(Speaker(id: "S\(next)", name: name, nameSource: .user))
+            speakers.append(named ? Speaker(id: "S\(next)", name: name, nameSource: .user) : Speaker(id: "S\(next)"))
             next += 1
         }
         var unnamedID: String?
@@ -406,6 +414,7 @@ public enum TranscriptImport {
                 start: start,
                 end: end,
                 text: turn.text,
+                words: turn.words,
                 isFinal: true
             ))
             clock = max(clock, end)
