@@ -2,7 +2,8 @@ import FluenceCore
 import SwiftUI
 
 /// "Importer une réunion" (FLU-16): files or pasted text first, then one confirmation per
-/// transcript (title, date, which speaker is the user, a preview of the first turns).
+/// transcript (title, date, which speaker is the user, a preview of the first turns). An audio
+/// file is transcribed on this Mac before its confirmation (FLU-158).
 struct MeetingImportSheet: View {
     @Bindable var importer: MeetingImportModel
     let onImported: (UUID) -> Void
@@ -11,6 +12,8 @@ struct MeetingImportSheet: View {
         VStack(alignment: .leading, spacing: DS.Space.roomy) {
             if let draft = importer.draft {
                 DraftForm(importer: importer, draft: draft, onImported: onImported)
+            } else if let transcribing = importer.transcribing {
+                TranscribingStep(importer: importer, name: transcribing.name, fraction: transcribing.fraction)
             } else {
                 SourceStep(importer: importer)
             }
@@ -53,7 +56,7 @@ private struct SourceStep: View {
                 .background(DS.Color.selection, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text("Un ou plusieurs fichiers").font(DS.Font.bodyEmphasis).foregroundStyle(DS.Color.ink)
-                Text("Texte (.txt), Markdown, sous-titres Zoom ou Teams (.vtt), .srt. Vous pouvez aussi les glisser sur la liste des réunions.")
+                Text("Audio ou vidéo (transcrits sur ce Mac), texte, Markdown, sous-titres (.vtt, .srt). Vous pouvez aussi les glisser sur la liste des réunions.")
                     .font(DS.Font.caption)
                     .foregroundStyle(DS.Color.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -102,6 +105,57 @@ private struct SourceStep: View {
                 isEnabled: !importer.pastedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ) { importer.usePastedText() }
                 .keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+// MARK: - Step 1b: an audio file being transcribed
+
+private struct TranscribingStep: View {
+    let importer: MeetingImportModel
+    let name: String
+    let fraction: Double
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Importer \(FrenchFormat.quoted(name))")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(DS.Color.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer()
+            if let position = importer.position {
+                MetaChip(text: "\(position.index) sur \(position.count)", systemImage: "doc.on.doc")
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Transcription…").font(DS.Font.bodyEmphasis).foregroundStyle(DS.Color.ink)
+                Spacer()
+                Text(FrenchFormat.percent(fraction)).font(DS.Font.counter).foregroundStyle(DS.Color.accent)
+            }
+            DownloadBar(fraction: fraction)
+        }
+        .padding(DS.Space.base)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(DS.Color.panel)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DS.Color.seam, lineWidth: DS.Border.hairline))
+        )
+        .accessibilityElement(children: .combine)
+
+        ProblemLine(text: importer.problem)
+
+        HStack {
+            LockLine(text: "Sur ce Mac : rien n'est envoyé, l'audio n'est pas conservé.")
+            Spacer()
+            Button("Annuler") { importer.cancel() }
+                .buttonStyle(.plain)
+                .font(DS.Font.label)
+                .foregroundStyle(DS.Color.inkSecondary)
+                .padding(.horizontal, 10)
+                .keyboardShortcut(.cancelAction)
         }
     }
 }
@@ -189,7 +243,9 @@ private struct DraftForm: View {
                     }
                     SpeakerChoice(name: "Personne", isChosen: draft.me == nil, showsAvatar: false) { importer.draft?.me = nil }
                 }
-                Text("Vos interventions seront à votre nom, les autres gardent le nom écrit dans le fichier. Vous pourrez renommer chacun ensuite.")
+                Text(transcript.format == .audio
+                     ? "Voix reconnues à l'écoute. Vous pourrez nommer chacune ensuite."
+                     : "Vos interventions seront à votre nom, les autres gardent le nom écrit dans le fichier. Vous pourrez renommer chacun ensuite.")
                     .font(DS.Font.caption)
                     .foregroundStyle(DS.Color.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -227,12 +283,9 @@ private struct DraftForm: View {
 
         ProblemLine(text: importer.problem)
 
-        HStack(spacing: 6) {
-            Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(DS.Color.inkSecondary)
-            Text("Chiffrée sur ce Mac, comme vos réunions enregistrées. Le fichier d'origine n'est pas modifié.")
-                .font(DS.Font.caption)
-                .foregroundStyle(DS.Color.inkSecondary)
-        }
+        LockLine(text: transcript.format == .audio
+                 ? "Chiffrée sur ce Mac. L'audio n'est pas conservé, le fichier d'origine n'est pas modifié."
+                 : "Chiffrée sur ce Mac, comme vos réunions enregistrées. Le fichier d'origine n'est pas modifié.")
 
         HStack {
             if importer.position != nil {
@@ -266,6 +319,17 @@ private struct FieldLabel: View {
 
     var body: some View {
         Text(text).font(DS.Font.silkscreen).foregroundStyle(DS.Color.silkscreen)
+    }
+}
+
+private struct LockLine: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(DS.Color.inkSecondary)
+            Text(text).font(DS.Font.caption).foregroundStyle(DS.Color.inkSecondary)
+        }
     }
 }
 
